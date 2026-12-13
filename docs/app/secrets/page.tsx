@@ -32,15 +32,14 @@ const keys: [string, string][] = [
 
 export default function SecretsPage() {
   return (
-    <Shell current="secrets" title="sensei — secrets">
-      <h2>secret storage</h2>
+    <Shell current="secrets" title="Secret storage">
       <p>
         <code>sensei secrets</code> keeps files, folders, and text in 1Password so other computers with the
         same vault can use them. Run <code>sensei secrets</code>, or press Tab in the workspace. The vault
         is contacted only when you open this tab.
       </p>
 
-      <h3>Set up each computer</h3>
+      <h2>Set up each computer</h2>
       <ul>
         <li>
           Install the <a href="https://developer.1password.com/docs/cli/get-started/">1Password CLI</a> and
@@ -65,7 +64,7 @@ export default function SecretsPage() {
         imported once and renamed to <code>secrets.json.imported</code>.
       </p>
 
-      <h3>The vault browser</h3>
+      <h2>The vault browser</h2>
       <p>
         The list shows metadata for items tagged for the vault browser. Contents are read when you pull
         an item and forgotten when you close it.
@@ -76,7 +75,7 @@ export default function SecretsPage() {
         caption="Type, tags, host, and source path. The secret itself is not on screen."
       />
 
-      <h3>Filter</h3>
+      <h2>Filter</h2>
       <p>
         Press <code>/</code> and type. <code>tag:project/api</code> matches that tag and its children, so{" "}
         <code>project</code> matches <code>project/api</code> but not <code>projectile</code>. Enter keeps
@@ -88,7 +87,7 @@ export default function SecretsPage() {
         caption="api keeps api-env and github-token."
       />
 
-      <h3>Pull</h3>
+      <h2>Pull</h2>
       <p>
         Enter pulls the selection. Text opens in the workspace. Press <code>c</code> there to copy it.
         Files and folders ask where to save. Nothing local is overwritten, and Ctrl+C removes a partial
@@ -108,7 +107,7 @@ export default function SecretsPage() {
         ]}
       />
 
-      <h3>Add</h3>
+      <h2>Add</h2>
       <p>
         Press <code>n</code> to add a file, a folder, or text. Then name it and add a description and tags.
         Adding never replaces an existing item. Folders are stored as a ZIP. Symlinks, special files, and
@@ -120,7 +119,7 @@ export default function SecretsPage() {
         caption="n: choose what to store. Text is hidden as you type."
       />
 
-      <h3>Rename several items</h3>
+      <h2>Rename several items</h2>
       <p>
         Mark items with Space and press <code>e</code>. Sensei asks the{" "}
         <a href="#agent">coding agent</a> you already use for consistent names, following any guidance you
@@ -137,7 +136,7 @@ export default function SecretsPage() {
         caption="Nothing is renamed until you press Enter. The clashing name starts unchecked."
       />
 
-      <h3 id="agent">Coding agent</h3>
+      <h2 id="agent">Coding agent</h2>
       <p>
         The agent is used here, to rename several items at once. It is sent names, types, tags,
         descriptions, file names, field labels, hosts, and source paths, plus the names of your other
@@ -165,7 +164,7 @@ export default function SecretsPage() {
         still a program running as you, so use only agents you trust.
       </p>
 
-      <h3>Commands</h3>
+      <h2>Commands</h2>
       <table>
         <thead>
           <tr>
@@ -199,7 +198,7 @@ export default function SecretsPage() {
         <li>1Password keeps a deleted item in Recently Deleted for 30 days.</li>
       </ul>
 
-      <h3>Keys</h3>
+      <h2>Keys</h2>
       <Keys rows={keys} />
       <p>
         The full reference is in the <a href={`${REPO}#secrets`}>README</a>.

@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod client;
+mod style;
 mod tray;
 use eframe::egui::{self, ViewportCommand as Window};
 use serde_json::{Value, json};
@@ -88,6 +89,7 @@ struct App {
     note: bool,
     focus: bool,
     visible: bool,
+    quitting: bool,
     ids: Vec<String>,
     destination: String,
     loading: bool,
@@ -114,7 +116,10 @@ impl App {
             self.tx.request(DEST, Value::Null);
         }
     }
-    fn record(&mut self) {
+    fn record(&mut self, source: &str) {
+        if source == "system" && self.session["state"] != "idle" {
+            return;
+        }
         if self.pending {
             if let Some(id) = self.session["id"].as_str() {
                 self.stop_after_poll = Some(id.to_owned());
@@ -122,7 +127,7 @@ impl App {
             return;
         }
         let (path, body) = match self.session["state"].as_str() {
-            Some("idle") => (START, json!({"source":"both"})),
+            Some("idle") => (START, json!({"source":source})),
             Some("recording" | "starting") => (STOP, json!({"id":self.session["id"]})),
             Some("finalizing") => return,
             _ => (STATUS, Value::Null),
@@ -138,7 +143,9 @@ impl App {
         let (label, timer, enabled) = match v["state"].as_str() {
             Some("idle") => (
                 match v["outcome"].as_str() {
-                    Some("failed") => "Recording failed · Retry",
+                    Some("failed") if v["error"].is_null() => {
+                        "Recording failed · Retry Mic + System"
+                    }
                     Some("partial") => "Partial file saved · Record again",
                     _ => "Start Recording (Mic + System)",
                 },
@@ -150,7 +157,13 @@ impl App {
             Some("finalizing") => ("Saving recording…", "…", false),
             _ => ("Check Recording Status", "?", true),
         };
-        self.tray.status(label, timer, enabled);
+        self.tray.status(
+            label,
+            timer,
+            enabled,
+            v["state"] == "idle",
+            v["error"].as_str(),
+        );
         if v["state"] != "idle" {
             self.poll = Some(Instant::now() + Duration::from_secs(if v.is_null() { 5 } else { 1 }));
         }
@@ -159,7 +172,7 @@ impl App {
             && self.session["id"] == id
             && self.session["state"] != "finalizing"
         {
-            self.record();
+            self.record("both");
         }
     }
     fn reply(&mut self, ctx: &egui::Context, path: &str, value: Option<Value>) {
@@ -207,23 +220,31 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        if ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(Window::CancelClose);
-            self.hide(ctx);
+        // eframe delivers Window::Close as a close request on a later frame.
+        // Only ordinary editor closes should be cancelled and hidden.
+        if self.quitting {
+            return;
         }
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Action(a) => match a.as_str() {
                     "note" | "memory" => self.open(ctx, a == "note"),
                     "quit" => {
+                        self.quitting = true;
                         ctx.send_viewport_cmd(Window::Close);
+                        ctx.request_repaint();
                         return;
                     }
-                    "record" => self.record(),
+                    "record" => self.record("both"),
+                    "system" => self.record("system"),
                     _ => {}
                 },
                 Event::Reply(path, value) => self.reply(ctx, path, value),
             }
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(Window::CancelClose);
+            self.hide(ctx);
         }
         if let Some(next) = self.poll {
             if Instant::now() >= next {
@@ -243,27 +264,27 @@ impl eframe::App for App {
             return;
         }
         let submit = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let background = if ctx.style().visuals.dark_mode {
+            egui::Color32::from_rgb(31, 32, 35)
+        } else {
+            egui::Color32::from_rgb(245, 245, 248)
+        };
         egui::CentralPanel::default()
-            .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(18))
+            .frame(egui::Frame::new().fill(background).inner_margin(16))
             .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(10., 10.);
-                ui.horizontal(|ui| {
-                    ui.heading("Sensei");
-                    for (note, name) in [(true, "Quick Note"), (false, "Add Memory")] {
-                        if ui.selectable_label(self.note == note, name).clicked()
-                            && self.note != note
-                        {
-                            self.open(ctx, note)
-                        }
-                    }
-                });
-                ui.separator();
+                style::configure(ui);
+                if let Some(note) = style::mode_switch(ui, self.note) {
+                    self.open(ctx, note);
+                }
                 let note = self.note;
+                let mut discard = false;
                 let draft = &mut self.drafts[note as usize];
                 ui.add_enabled_ui(!draft.saving, |ui| {
                     ui.horizontal(|ui| {
                         if note {
                             egui::ComboBox::from_id_salt("destination")
+                                .width(124.)
+                                .truncate()
                                 .selected_text(if self.loading {
                                     "Loading…"
                                 } else if self.destination.is_empty() {
@@ -289,32 +310,62 @@ impl eframe::App for App {
                         ui.add(
                             egui::TextEdit::singleline(&mut draft.detail)
                                 .id_salt(("detail", note))
+                                .margin(egui::Margin::symmetric(9, 6))
+                                .min_size(egui::vec2(0., style::BUTTON_HEIGHT))
                                 .hint_text(hint)
                                 .desired_width(f32::INFINITY),
                         );
                     });
-                    egui::ScrollArea::vertical()
-                        .id_salt(("scroll", note))
-                        .max_height(144.)
-                        .show(ui, |ui| {
-                            let editor = ui.add(
-                                egui::TextEdit::multiline(&mut draft.body)
-                                    .id_salt(("body", note))
-                                    .desired_width(f32::INFINITY)
-                                    .desired_rows(8)
-                                    .hint_text(if note {
-                                        "Write a Markdown note…"
-                                    } else {
-                                        "What should Sensei remember?"
-                                    }),
-                            );
-                            if std::mem::take(&mut self.focus) {
-                                editor.request_focus()
-                            }
-                        });
+                    if !draft.error.is_empty() {
+                        ui.colored_label(ui.visuals().warn_fg_color, &draft.error);
+                    }
+                    let id = ui.make_persistent_id(("body", note));
+                    let focused = self.focus || ui.memory(|m| m.has_focus(id));
+                    let border = if focused {
+                        egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color)
+                    } else {
+                        ui.visuals().widgets.inactive.bg_stroke
+                    };
+                    let frame = egui::Frame::new()
+                        .fill(ui.visuals().text_edit_bg_color())
+                        .stroke(border)
+                        .corner_radius(10)
+                        .inner_margin(10);
+                    // Keep the footer next to the lower edge as the window resizes.
+                    let height = (ui.available_height()
+                        - style::BUTTON_HEIGHT
+                        - ui.spacing().item_spacing.y
+                        - frame.total_margin().sum().y)
+                        .max(36.);
+                    frame.show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt(("scroll", note))
+                            .auto_shrink([false, false])
+                            .max_height(height)
+                            .show(ui, |ui| {
+                                let editor = ui.add(
+                                    egui::TextEdit::multiline(&mut draft.body)
+                                        .id(id)
+                                        .frame(false)
+                                        .margin(0)
+                                        .font(egui::FontId::proportional(15.))
+                                        .min_size(egui::vec2(0., height))
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(1)
+                                        .hint_text(if note {
+                                            "Write a Markdown note…"
+                                        } else {
+                                            "What should Sensei remember?"
+                                        }),
+                                );
+                                if std::mem::take(&mut self.focus) {
+                                    editor.request_focus()
+                                }
+                            });
+                    });
                     ui.horizontal(|ui| {
                         if ui.button("Discard").clicked() {
-                            *draft = Draft::default();
+                            discard = true;
                             return;
                         }
                         if !note {
@@ -330,9 +381,14 @@ impl eframe::App for App {
                             } else {
                                 "Save   Ctrl Enter"
                             };
-                            if ui.add_enabled(ready, egui::Button::new(label)).clicked()
-                                || submit && ready
-                            {
+                            let save = egui::Button::new(
+                                egui::RichText::new(label)
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(style::ACCENT)
+                            .stroke(egui::Stroke::NONE);
+                            if ui.add_enabled(ready, save).clicked() || submit && ready {
                                 match draft.payload(note, &self.destination) {
                                     Ok(body) => {
                                         draft.error.clear();
@@ -345,7 +401,10 @@ impl eframe::App for App {
                         });
                     });
                 });
-                ui.colored_label(ui.visuals().warn_fg_color, &draft.error);
+                if discard {
+                    *draft = Draft::default();
+                    self.hide(ctx);
+                }
             });
     }
 }
@@ -379,8 +438,12 @@ fn main() -> eframe::Result {
     };
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([540., 350.])
-            .with_min_inner_size([500., 350.])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../icons/window.png"))
+                    .expect("valid Sensei app icon"),
+            )
+            .with_inner_size([540., 312.])
+            .with_min_inner_size([460., 290.])
             .with_always_on_top()
             .with_active(false),
         centered: true,
@@ -414,6 +477,7 @@ fn main() -> eframe::Result {
                 note: false,
                 focus: true,
                 visible: !mac,
+                quitting: false,
                 ids: vec![],
                 destination: String::new(),
                 loading: false,

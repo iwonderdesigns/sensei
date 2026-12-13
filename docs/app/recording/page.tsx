@@ -20,8 +20,7 @@ const keys: [string, string][] = [
 
 export default function RecordingPage() {
   return (
-    <Shell current="recording" title="sensei — recording">
-      <h2>recording</h2>
+    <Shell current="recording" title="Recording">
       <p>
         Sensei captures macOS system playback, microphone input, or both into one stereo 48 kHz WAV, and
         can transcribe it on the Mac. No account, cloud service, or virtual audio driver is required.
@@ -33,7 +32,7 @@ export default function RecordingPage() {
         caption="Names live in the catalog, not in the file name. Metadata is on the right."
       />
 
-      <h3>Start a recording</h3>
+      <h2>Start a recording</h2>
       <p>
         Press <code>n</code>. Pick a source, optionally name it, and press Enter. Tab moves to the name
         field. <code>1</code>, <code>2</code>, or <code>3</code> starts that source immediately. Press{" "}
@@ -52,7 +51,7 @@ export default function RecordingPage() {
         caption="The banner stays up until you stop. s saves the WAV."
       />
 
-      <h3>Transcription</h3>
+      <h2>Transcription</h2>
       <p>
         Select a saved WAV and press <code>t</code>. Sensei uses Apple&apos;s on-device Speech framework.
         When it finishes, press <code>t</code> again to read the timestamped transcript, and{" "}
@@ -65,7 +64,7 @@ export default function RecordingPage() {
         caption="Timestamps stay with the text. c copies the whole transcript."
       />
 
-      <h3>Library</h3>
+      <h2>Library</h2>
       <Keys rows={keys} />
       <p>
         Successes show as a toast. Warnings and errors stay until the next action. A failed recording
@@ -73,7 +72,7 @@ export default function RecordingPage() {
         dismiss it. Below 84 columns the panes stack. Below 60×16 the workspace asks you to resize.
       </p>
 
-      <h3>Where files go</h3>
+      <h2>Where files go</h2>
       <p>
         New recordings are saved in <code>~/.config/sensei/recordings</code>. To use another folder, create{" "}
         <code>~/.config/sensei/config.toml</code>:
@@ -87,7 +86,7 @@ export default function RecordingPage() {
         recording.
       </p>
 
-      <h3>Catalog</h3>
+      <h2>Catalog</h2>
       <p>
         The catalog is <code>~/.config/sensei/sensei.db</code>. SQLCipher encrypts it, including paths,
         metadata, and transcripts. The audio files themselves are not encrypted. The key is stored in the
@@ -107,7 +106,7 @@ export default function RecordingPage() {
         after checking that it unlocks the database on disk.
       </p>
 
-      <h3>From the command line</h3>
+      <h2>From the command line</h2>
       <Term
         lines={[
           "sensei record",
@@ -128,7 +127,7 @@ export default function RecordingPage() {
         <li>Ctrl+C stops capture, drains queued audio, and finalizes the WAV.</li>
       </ul>
 
-      <h3>macOS permissions</h3>
+      <h2>MacOS permissions</h2>
       <p>
         The first recording may ask for system audio and microphone access. Allow only what you intend to
         use. If access fails, open <strong>System Settings → Privacy &amp; Security</strong> and allow

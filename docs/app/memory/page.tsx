@@ -17,15 +17,14 @@ const agents = [
 
 export default function MemoryPage() {
   return (
-    <Shell current="memory" title="sensei — agent memory">
-      <h2>agent memory</h2>
+    <Shell current="memory" title="Agent memory">
       <p>
         Tell one agent how you like to work and let another find that preference in a later
         session. Sensei stores memories in your encrypted local catalog and searches by meaning.
         Agents can use different wording to find the same decision.
       </p>
 
-      <h3>1. connect each agent</h3>
+      <h2>1. Connect each agent</h2>
       <p>
         Add a local stdio server to each agent’s Model Context Protocol (MCP) settings.
         Set the command to <code>sensei</code> and pass <code>mcp</code> as its only argument.
@@ -40,7 +39,7 @@ export default function MemoryPage() {
         agent instructions only. Each client needs its own MCP connection.
       </p>
 
-      <h3>2. choose who should look things up</h3>
+      <h2>2. Choose who should look things up</h2>
       <p>
         Preview the instructions, then run setup again to apply them. Each run opens a fresh
         picker of supported agents on your <code>PATH</code>. Check the file beside each name.
@@ -60,7 +59,7 @@ export default function MemoryPage() {
         past decisions before asking you to repeat yourself. The agent decides when to search.
       </p>
 
-      <h3>3. try it across sessions</h3>
+      <h2>3. Try it across sessions</h2>
       <p>Ask your agent to save a global preference.</p>
       <blockquote>Remember in Sensei that I prefer a one-sentence summary at the top of a pull request.</blockquote>
       <p>
@@ -76,7 +75,7 @@ export default function MemoryPage() {
         Even the closest match can be unrelated.
       </p>
 
-      <h3>configure specific agents</h3>
+      <h2>Configure specific agents</h2>
       <p>
         For scripts or agents missing from the picker, name the agents directly or specify
         one Markdown file. Both options bypass detection.
@@ -94,7 +93,7 @@ export default function MemoryPage() {
         </tbody>
       </table>
 
-      <h3>control what gets saved</h3>
+      <h2>Control what gets saved</h2>
       <p>
         By default, the installed instructions ask agents to wait for an explicit request
         before saving, changing, or deleting memories. To let an agent save durable preferences

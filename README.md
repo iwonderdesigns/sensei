@@ -1,8 +1,10 @@
-# sensei
+<img src="desktop/icons/window.png" width="80" alt="" />
+
+# Sensei
 
 Help and screenshots: [sensei.iwonderdesigns.com](https://sensei.iwonderdesigns.com).
 
-A Rust CLI and full-screen terminal workspace:
+Sensei is a Rust CLI and full-screen terminal workspace with an optional [macOS menu bar companion](desktop/README.md).
 
 - **[Recording](#recording)** captures macOS system playback, microphone input, or
   both into one WAV file, and transcribes it on your Mac. No account, cloud

@@ -26,6 +26,9 @@ pub struct Cli {
 pub enum Command {
     /// Open the full-screen Sensei workspace
     Tui,
+    /// Launch the optional desktop companion in the menu bar or system tray
+    #[command(visible_alias = "gui")]
+    Tray,
     /// Record system playback, microphone input, or both to a WAV file
     Record(RecordArgs),
     /// List available microphone IDs and the default input
@@ -203,6 +206,12 @@ mod tests {
     #[test]
     fn workspace_and_existing_entry_points() {
         assert!(Cli::try_parse_from(["sensei"]).unwrap().command.is_none());
+        for name in ["tray", "gui"] {
+            assert!(matches!(
+                Cli::try_parse_from(["sensei", name]).unwrap().command,
+                Some(Command::Tray)
+            ));
+        }
         assert!(matches!(
             Cli::try_parse_from(["sensei", "tui"]).unwrap().command,
             Some(Command::Tui)

@@ -69,6 +69,7 @@ export function Keys({ rows }: { rows: [string, string][] }) {
 
 const NAV = [
   ["home", "/"],
+  ["desktop", "/desktop"],
   ["recording", "/recording"],
   ["secrets", "/secrets"],
   ["notes", "/notes"],
@@ -85,25 +86,28 @@ export function Shell({
   children: ReactNode;
 }) {
   return (
-    <main className="window">
-      <div className="titlebar" aria-hidden="true">
-        <span className="dot r" />
-        <span className="dot y" />
-        <span className="dot g" />
-        <span className="title">{title}</span>
-      </div>
-      <div className="screen">
-        <nav className="menu" aria-label="Pages">
-          {NAV.map(([label, href]) => (
-            <a key={label} href={href} className={current === label ? "here" : undefined} aria-current={current === label ? "page" : undefined}>
-              {label}
-            </a>
-          ))}
-          <a href={REPO}>github</a>
-        </nav>
+    <>
+      <header>
+        <div className="bar">
+          <a className="brand" href="/">
+            <img src="/sensei.svg" width="42" height="42" alt="" />
+            Sensei
+          </a>
+          <nav aria-label="Documentation">
+            {NAV.map(([label, href]) => (
+              <a key={label} href={href} aria-current={current === label ? "page" : undefined}>
+                {label}
+              </a>
+            ))}
+          </nav>
+          <a className="repo" href={REPO}>GitHub ↗</a>
+        </div>
+      </header>
+      <main>
+        {current !== "home" && <h1>{title}</h1>}
         {children}
-      </div>
-    </main>
+      </main>
+    </>
   );
 }
 

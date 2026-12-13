@@ -41,6 +41,38 @@ tasks:
       - cmd: sh scripts/sign-local.sh
         platforms: [darwin]
 
+  desktop:build:
+    desc: Build and sign the release Sensei.app for macOS
+    platforms: [darwin]
+    env:
+      SENSEI_VERSION: '{{.VERSION}}'
+    cmds:
+      - PROFILE=release ./scripts/build-desktop.sh
+
+  desktop:run:
+    desc: Build and launch the release macOS companion
+    platforms: [darwin]
+    cmds:
+      - task: desktop:build
+      - open "${CARGO_TARGET_DIR:-target}/release/Sensei.app"
+
+  desktop:install:
+    desc: Build and install the release companion in /Applications
+    platforms: [darwin]
+    cmds:
+      - task: desktop:build
+      - ditto "${CARGO_TARGET_DIR:-target}/release/Sensei.app" /Applications/Sensei.app
+      - codesign --verify --deep --strict /Applications/Sensei.app
+
+  desktop:dev:
+    desc: Build and launch the debug macOS companion
+    platforms: [darwin]
+    env:
+      SENSEI_VERSION: '{{.VERSION}}'
+    cmds:
+      - PROFILE=debug ./scripts/build-desktop.sh
+      - open "${CARGO_TARGET_DIR:-target}/debug/Sensei.app"
+
   run:
     desc: Build and run the CLI (task run -- record --duration 5s)
     interactive: true

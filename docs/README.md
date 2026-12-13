@@ -9,10 +9,12 @@ bun run dev      # http://localhost:3000
 bun run build    # static output in out/
 ```
 
-Pages live in `app/`. The home page covers install. Recording, secret
-storage, notes, and agent memory each have their own page. The terminal theme is in `app/globals.css`.
+Pages live in `app/`. The home page covers install. Desktop, recording, secret
+storage, notes, and agent memory each have their own page. The shared theme is in `app/globals.css`.
 
-Screenshots in `public/` are frames of the real workspace. Regenerate them
+The Teacher artwork lives in `design/sensei/` at the repository root. The desktop guide uses a capture of the Quick Note editor with fixture data.
+
+Terminal screenshots in `public/` are frames of the real workspace. Regenerate them
 from the repository root when those screens change:
 
 ```sh

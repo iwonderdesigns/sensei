@@ -13,6 +13,7 @@ use std::sync::{
 pub(super) struct Recording {
     active: Option<Session>,
     outcome: Option<&'static str>,
+    error: Option<&'static str>,
 }
 
 struct Session {
@@ -22,10 +23,35 @@ struct Session {
     seconds: u64,
 }
 
+// Only expose fixed diagnostics. Underlying errors can contain paths and
+// device identifiers that don't belong in a menu or status response.
+fn failure_reason(error: &anyhow::Error) -> &'static str {
+    let message = error.to_string();
+    if message.starts_with("No default microphone") {
+        "No default microphone. Choose system audio only or connect a mic."
+    } else if message.starts_with("System capture permission") {
+        "Allow Screen & System Audio Recording in macOS Privacy & Security."
+    } else if message
+        .to_ascii_lowercase()
+        .contains("microphone permission")
+        || message.starts_with("Microphone access")
+    {
+        "Check Microphone access in macOS Privacy & Security."
+    } else if message.starts_with("Another Sensei recording") {
+        "Another Sensei recording is active."
+    } else if message.starts_with("Cannot write") || message.starts_with("Cannot create /") {
+        "Check write access to the recordings folder."
+    } else if message.starts_with("No display") {
+        "System audio needs an active display."
+    } else {
+        "Recording failed. Check audio devices and capture permissions."
+    }
+}
+
 impl Recording {
     pub fn status(&self) -> Value {
         match &self.active {
-            None => json!({"state":"idle","outcome":self.outcome}),
+            None => json!({"state":"idle","outcome":self.outcome,"error":self.error}),
             Some(s) => {
                 json!({"state":if s.stop.load(Ordering::Acquire) {"finalizing"} else if s.started {"recording"} else {"starting"},
                 "id":s.id,"seconds":s.seconds})
@@ -108,6 +134,11 @@ impl Recording {
                 }));
                 let mut guard = worker.lock().unwrap();
                 guard.active = None;
+                guard.error = match &run {
+                    Ok(Ok(())) => None,
+                    Ok(Err(error)) => Some(failure_reason(error)),
+                    Err(_) => Some("Recording worker stopped unexpectedly."),
+                };
                 guard.outcome = Some(if matches!(run, Ok(Ok(()))) || outcome == "partial" {
                     outcome
                 } else {
@@ -135,6 +166,24 @@ impl Recording {
 mod tests {
     use super::*;
     #[test]
+    fn recording_diagnostics_are_safe_for_the_menu() {
+        let reason = failure_reason(&anyhow::anyhow!(
+            "No default microphone is available. Run sensei devices"
+        ));
+        assert!(reason.contains("system audio only"));
+        let r = Recording {
+            error: Some(reason),
+            outcome: Some("failed"),
+            ..Default::default()
+        };
+        assert_eq!(r.status()["error"], reason);
+        assert!(
+            !failure_reason(&anyhow::anyhow!("Cannot write to /private/fixture"))
+                .contains("fixture")
+        );
+    }
+
+    #[test]
     fn stale_stop_and_shutdown_leave_session_running() {
         let stop = Arc::new(AtomicBool::new(false));
         let r = Recording {
@@ -145,6 +194,7 @@ mod tests {
                 seconds: 3,
             }),
             outcome: None,
+            error: None,
         };
         let shutdown = AtomicBool::new(false);
         assert!(r.shutdown(&shutdown).is_err());

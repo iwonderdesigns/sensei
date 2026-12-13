@@ -10,6 +10,7 @@ fn main() -> std::process::ExitCode {
     configure_model_cache();
     let result = match cli.command {
         None | Some(Command::Tui) => sensei::tui::run(),
+        Some(Command::Tray) => launch_tray(),
         Some(Command::Devices) => sensei::backend::devices().map(|devices| {
             println!("System playback: use --source system");
             println!("Microphones (use an ID with --input-device):");
@@ -63,4 +64,47 @@ fn configure_model_cache() {
         // SAFETY: This runs on the main thread before starting the Tokio runtime or any workers.
         unsafe { std::env::set_var("FASTEMBED_CACHE_DIR", cache) };
     }
+}
+
+fn launch_tray() -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    use std::process::{Command, Stdio};
+
+    // Resolve relative to the CLI, never a potentially untrusted working directory.
+    let exe = std::env::current_exe()?;
+    let dir = exe
+        .parent()
+        .context("Cannot locate the Sensei installation")?;
+    let desktop = dir.join(format!("sensei-desktop{}", std::env::consts::EXE_SUFFIX));
+    #[cfg(target_os = "macos")]
+    let desktop = {
+        let mut roots = vec![
+            dir.join("Sensei.app/Contents/MacOS/sensei-desktop"),
+            desktop.clone(),
+        ];
+        if let Some(home) = dirs::home_dir() {
+            roots.push(home.join("Applications/Sensei.app/Contents/MacOS/sensei-desktop"));
+        }
+        roots.push("/Applications/Sensei.app/Contents/MacOS/sensei-desktop".into());
+        roots
+            .into_iter()
+            .find(|path| path.is_file())
+            .unwrap_or(desktop)
+    };
+    ensure!(
+        desktop.is_file(),
+        "Sensei companion not found. Install it alongside the CLI or build it on macOS with scripts/build-desktop.sh"
+    );
+    let mut command = Command::new(desktop);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x00000008 | 0x00000200);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Cannot launch the Sensei companion")?;
+    Ok(())
 }

@@ -29,8 +29,7 @@ const keys: [string, string][] = [
 
 export default function NotesPage() {
   return (
-    <Shell current="notes" title="sensei — notes">
-      <h2>notes</h2>
+    <Shell current="notes" title="Notes">
       <p>
         <code>sensei notes</code> keeps markdown notes in Notion. Sensei stores no note text. Setup creates
         a database named <code>Sensei</code> under a page you share with an internal integration, and Sensei
@@ -43,7 +42,7 @@ export default function NotesPage() {
         caption="The list shows titles from the Sensei database. The selected note’s details are on the right."
       />
 
-      <h3>Connect Notion</h3>
+      <h2>Connect Notion</h2>
       <ul>
         <li>
           Create an internal integration by following{" "}
@@ -75,7 +74,7 @@ export default function NotesPage() {
         markdown.
       </p>
 
-      <h3>Read and write</h3>
+      <h2>Read and write</h2>
       <p>
         The list shows titles only. Enter reads the markdown, and closing it forgets the text. Create and
         edit in the workspace, or pipe markdown to the command.
@@ -106,7 +105,7 @@ export default function NotesPage() {
         place.
       </p>
 
-      <h3>Commands</h3>
+      <h2>Commands</h2>
       <Prompt command="sensei notes --help" />
       <table>
         <tbody>

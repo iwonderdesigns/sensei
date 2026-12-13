@@ -3,11 +3,14 @@
 Build with Rust 1.92 or later on macOS 15 or later. The desktop package has its own lockfile and toolchain minimum so the terminal package keeps its existing Rust baseline. Run from the repository root.
 
 ```sh
-scripts/build-desktop.sh
-open target/debug/Sensei.app
+task desktop:dev
 ```
 
-The app appears in the menu bar as a ring with a dot. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and run `target/debug/sensei server restart` first. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
+Use `task desktop:build` to build the release app, `task desktop:run` to build and launch it, or `task desktop:install` to build and copy it to `/Applications/Sensei.app`. Quit the running companion before switching builds.
+
+With the updated CLI on your PATH, run `sensei tray` or `sensei gui` from any directory. On macOS the CLI finds Sensei.app beside the executable, in ~/Applications or in /Applications.
+
+The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and run `target/debug/sensei server restart` first. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 
 | Action | Shortcut |
 | --- | --- |
@@ -28,7 +31,7 @@ SENSEI_HOTKEY_RECORD=Cmd+Shift+R target/debug/Sensei.app/Contents/MacOS/sensei-d
 
 ## Recording
 
-The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
+Choose **Record System Audio Only** for playback without microphone input. The shortcut starts both sources and stops either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
 
 ```sh
 target/debug/sensei server recording

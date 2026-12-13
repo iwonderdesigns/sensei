@@ -9,20 +9,20 @@ use tray_icon::{
 pub struct Tray {
     icon: TrayIcon,
     record: MenuItem,
+    system: MenuItem,
+    menu: Menu,
+    diagnostic: Option<MenuItem>,
     _manager: Option<GlobalHotKeyManager>,
     shortcut: String,
 }
 
 fn icon() -> Icon {
-    let mut pixels = Vec::new();
-    for y in 0..36 {
-        for x in 0..36 {
-            let r = (x * 2 - 35_i32).pow(2) + (y * 2 - 35_i32).pow(2);
-            let solid = (24 * 24..=33 * 33).contains(&r) || r < 12 * 12;
-            pixels.extend([0, 0, 0, if solid { 255 } else { 0 }]);
-        }
-    }
-    Icon::from_rgba(pixels, 36, 36).unwrap()
+    #[cfg(target_os = "macos")]
+    let bytes = include_bytes!("../icons/template.png");
+    #[cfg(not(target_os = "macos"))]
+    let bytes = include_bytes!("../icons/window.png");
+    let image = eframe::icon_data::from_png_bytes(bytes).expect("valid Sensei tray icon");
+    Icon::from_rgba(image.rgba, image.width, image.height).expect("valid icon dimensions")
 }
 
 impl Tray {
@@ -59,10 +59,12 @@ impl Tray {
             ))?;
         }
         let record = MenuItem::with_id("record", "Checking recording…", false, None);
+        let system = MenuItem::with_id("system", "Record System Audio Only", false, None);
         let mut shortcut = String::new();
         if cfg!(target_os = "macos") {
             shortcut = register("record", "R");
             menu.append(&record)?;
+            menu.append(&system)?;
         }
         menu.append(&PredefinedMenuItem::separator())?;
         menu.append(&MenuItem::with_id(
@@ -74,7 +76,7 @@ impl Tray {
         let icon = TrayIconBuilder::new()
             .with_icon_templated(icon())
             .with_tooltip("Sensei")
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .build()?;
         let keys = tx.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
@@ -90,12 +92,32 @@ impl Tray {
         Ok(Self {
             icon,
             record,
+            system,
+            menu,
+            diagnostic: None,
             _manager: manager,
             shortcut,
         })
     }
 
-    pub fn status(&self, label: &str, timer: &str, enabled: bool) {
+    pub fn status(
+        &mut self,
+        label: &str,
+        timer: &str,
+        enabled: bool,
+        idle: bool,
+        error: Option<&str>,
+    ) {
+        self.system.set_enabled(idle);
+        if let Some(item) = self.diagnostic.take() {
+            let _ = self.menu.remove(&item);
+        }
+        if let Some(reason) = error {
+            let item = MenuItem::new(reason, false, None);
+            if self.menu.insert(&item, 2).is_ok() {
+                self.diagnostic = Some(item);
+            }
+        }
         self.record
             .set_text(format!("{label}     {}", self.shortcut));
         self.record.set_enabled(enabled);
