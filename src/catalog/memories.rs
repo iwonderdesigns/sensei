@@ -20,7 +20,44 @@ pub(crate) struct MemoryHit {
     pub score: f32,
 }
 
+pub(crate) struct MemoryEntry {
+    pub text: String,
+    pub scope: Option<String>,
+    pub updated_at: String,
+}
+
 impl Catalog {
+    pub(crate) fn browse_memories(&self, query: &str) -> Result<Vec<MemoryEntry>> {
+        let query = query.to_lowercase();
+        let words: Vec<_> = query.split_whitespace().collect();
+        let mut stmt = self.0.prepare(
+            "SELECT text, scope, updated_at FROM memory_entries
+             ORDER BY updated_at DESC, id DESC LIMIT ?1",
+        )?;
+        let mut rows = stmt.query([if words.is_empty() { 10 } else { -1 }])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let entry = MemoryEntry {
+                text: row.get(0)?,
+                scope: row.get(1)?,
+                updated_at: row.get(2)?,
+            };
+            if !words.is_empty() {
+                let content = format!(
+                    "{} {}",
+                    entry.scope.as_deref().unwrap_or("global"),
+                    entry.text
+                )
+                .to_lowercase();
+                if !words.iter().all(|word| content.contains(word)) {
+                    continue;
+                }
+            }
+            entries.push(entry);
+        }
+        Ok(entries)
+    }
+
     pub(crate) fn add_memory(
         &self,
         text: &str,

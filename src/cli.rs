@@ -41,7 +41,7 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::server::Command,
     },
-    /// Configure agent memory instructions
+    /// Search memories and configure agent recall
     Memory {
         #[command(subcommand)]
         command: memory::MemoryCommand,

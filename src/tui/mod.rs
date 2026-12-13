@@ -2,6 +2,7 @@ mod capture;
 mod editor;
 mod feature;
 mod job;
+mod memory;
 mod mouse;
 mod notes;
 pub(crate) mod prompt;
@@ -206,6 +207,7 @@ fn run_on(
         feature::deferred("Recording", || Ok(Box::new(RecordingTab::new()?))),
         Box::new(SecretsTab::new(secrets)),
         Box::new(NotesTab::new(notes_connection)),
+        feature::deferred("Memory", memory::open),
         feature::deferred("Settings", settings::open),
     ]);
     workspace.select(selected);

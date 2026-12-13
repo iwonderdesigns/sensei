@@ -13,6 +13,11 @@ const END: &str = "<!-- sensei-memory:end -->";
 
 #[derive(Debug, Subcommand)]
 pub enum MemoryCommand {
+    /// Filter saved memories by text or scope, or show the latest 10
+    Search {
+        /// Words to match across all scopes
+        query: Vec<String>,
+    },
     /// Manage searchable sources
     Index {
         #[command(subcommand)]
@@ -97,6 +102,20 @@ fn targets(requested: &[String]) -> Result<Vec<PathBuf>> {
 impl MemoryCommand {
     pub fn run(self) -> Result<()> {
         match self {
+            Self::Search { query } => {
+                use crate::tui::widgets::printable;
+                let entries =
+                    crate::catalog::Catalog::open_default()?.browse_memories(&query.join(" "))?;
+                for entry in entries {
+                    println!(
+                        "{}  [{}]  {}",
+                        printable(&entry.updated_at),
+                        printable(entry.scope.as_deref().unwrap_or("global")),
+                        printable(&entry.text)
+                    );
+                }
+                Ok(())
+            }
             Self::Index { command } => command.run(),
             Self::Setup {
                 file,

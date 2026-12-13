@@ -10,7 +10,7 @@ pub mod knowledge;
 mod memories;
 
 pub use connections::{StoredConnection, StoredConnections};
-pub(crate) use memories::{MemoryHit, MemoryVersion};
+pub(crate) use memories::{MemoryEntry, MemoryHit, MemoryVersion};
 
 const SCHEMA_VERSION: i64 = 7;
 

@@ -86,6 +86,16 @@ release without replacing the local build.
 
 ## Agent memory
 
+Open **Memory** in the workspace to see the 10 most recently updated memories.
+Press `/` to filter all saved memories by text or project scope. Every word
+must match, ignoring case. Use ↑/↓ to browse, Enter to keep the filter, and
+Esc to clear it. The CLI uses the same filter and newest-first order.
+
+```sh
+sensei memory search
+sensei memory search sensei shortcuts
+```
+
 Configure your MCP client to launch Sensei as a local stdio server. For clients
 that use an `mcpServers` configuration, add:
 
