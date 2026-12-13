@@ -107,7 +107,17 @@ pub fn record(args: RecordArgs) -> Result<()> {
 
 // All entry points, including foreground CLI and TUI sessions, share this
 // guard. The OS releases it if the process exits during capture.
-fn capture_lock(catalog: &std::path::Path) -> Result<std::fs::File> {
+struct CaptureLock(std::fs::File);
+
+impl Drop for CaptureLock {
+    fn drop(&mut self) {
+        // A concurrently spawned child can briefly hold a duplicate descriptor
+        // before exec. Release ownership without waiting for the last close.
+        let _ = fs4::FileExt::unlock(&self.0);
+    }
+}
+
+fn capture_lock(catalog: &std::path::Path) -> Result<CaptureLock> {
     let mut path = catalog.as_os_str().to_owned();
     path.push(".capture.lock");
     if let Some(parent) = catalog.parent() {
@@ -120,7 +130,7 @@ fn capture_lock(catalog: &std::path::Path) -> Result<std::fs::File> {
         .truncate(false)
         .open(path)?;
     match fs4::FileExt::try_lock(&file) {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(CaptureLock(file)),
         Err(fs4::TryLockError::WouldBlock) => anyhow::bail!("Another Sensei recording is active"),
         Err(e) => Err(e.into()),
     }
@@ -133,8 +143,10 @@ fn capture_lock_is_released_and_catalog_scoped() {
     let first = capture_lock(&catalog).unwrap();
     assert!(capture_lock(&catalog).is_err());
     assert!(capture_lock(&dir.path().join("b.db")).is_ok());
+    #[cfg(unix)]
+    let _inherited = first.0.try_clone().unwrap();
     drop(first);
-    assert!(capture_lock(&catalog).is_ok());
+    let _next = capture_lock(&catalog).unwrap();
 }
 
 pub fn run(mut args: RecordArgs, stop: Arc<AtomicBool>, emit: impl FnMut(Event)) -> Result<()> {
