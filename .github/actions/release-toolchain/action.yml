@@ -1,8 +1,5 @@
-name: Set up release builds
-description: Install the tools that build every release target, and restore compiled dependencies
-
-# Used by the CI snapshot and by releases. Both must build the same way for a
-# release to reuse what CI compiled.
+name: Set up release packaging
+description: Install GoReleaser and the tools its Rust builder probes
 runs:
   using: composite
   steps:
@@ -20,10 +17,6 @@ runs:
       run: |
         # GoReleaser probes Cargo and Zig even with a prebuilt Rust tool.
         brew install zig cargo-zigbuild
-        if [[ -z ${SENSEI_PREBUILT_DIR:-} ]]; then
-          brew install mingw-w64
-          command -v cmake >/dev/null || brew install cmake
-        fi
     - name: Verify full Xcode is selected
       shell: bash
       run: xcodebuild -version
@@ -33,34 +26,3 @@ runs:
         distribution: goreleaser
         version: v2.20.3
         install-only: true
-    # Only a push to main saves this cache (see ci.yml). Caches from pull
-    # requests cannot be read here, so a release trusts nothing unmerged.
-    - name: Restore compiled dependencies
-      if: env.SENSEI_PREBUILT_DIR == ''
-      id: cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          ~/.cargo/registry
-          target/*/release
-          target/release
-        key: release-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'desktop/Cargo.lock', 'desktop/Cargo.toml', '.cargo/config.toml', '.goreleaser.yml') }}
-        restore-keys: |
-          release-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
-    # Keep only dependencies, so that Sensei itself is always compiled here.
-    - name: Discard cached builds of Sensei
-      if: steps.cache.outputs.cache-matched-key != ''
-      shell: bash
-      run: |
-        for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnu; do
-          cargo clean --release --locked --package sensei --target "$target"
-        done
-        cargo clean --manifest-path desktop/Cargo.toml --target-dir target --locked --release \
-          --package sensei-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin
-outputs:
-  cache-hit:
-    description: Whether the cache matched exactly, so there is nothing new to save
-    value: ${{ steps.cache.outputs.cache-hit }}
-  cache-key:
-    description: The key to save the cache under
-    value: ${{ steps.cache.outputs.cache-primary-key }}

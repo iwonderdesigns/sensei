@@ -1,9 +1,44 @@
 #!/usr/bin/env bash
-# The same seven executables feed the CLI archives and universal Mac app.
 set -euo pipefail
 [[ ${1:-} =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
-export SENSEI_CANDIDATE=${1#v}
-goreleaser build --snapshot --clean --timeout=45m
-[[ $(target/aarch64-apple-darwin/release/sensei --version) == "sensei $1" ]]
-cargo build --manifest-path desktop/Cargo.toml --locked --release \
-  --target-dir target --target aarch64-apple-darwin --target x86_64-apple-darwin
+export SENSEI_VERSION=$1
+case "$RUNNER_OS" in
+  macOS)
+    # Prefer the compiler with both targets over a Homebrew rustc.
+    PATH="$(dirname "$(rustup which --toolchain stable rustc)"):$PATH"
+    xcodebuild -version
+    targets=(aarch64-apple-darwin x86_64-apple-darwin)
+    ;;
+  Linux)
+    targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+    export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+    export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
+    export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
+    ;;
+  Windows)
+    targets=(x86_64-pc-windows-msvc)
+    export OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe
+    ;;
+  *) exit 1 ;;
+esac
+rustup target add --toolchain stable "${targets[@]}"
+args=(--locked --release --target-dir target)
+for triple in "${targets[@]}"; do
+  args+=(--target "$triple")
+done
+rustup run stable cargo build "${args[@]}" --bin sensei
+binary=sensei
+if [[ $RUNNER_OS == Windows ]]; then binary=sensei.exe; fi
+[[ $("target/${targets[0]}/release/$binary" --version | tr -d '\r') == "sensei $1" ]]
+if [[ $RUNNER_OS == macOS ]]; then
+  rustup run stable cargo build --manifest-path desktop/Cargo.toml "${args[@]}"
+fi
+
+# Stage only executables, retaining the target directory even for Windows.
+for triple in "${targets[@]}"; do
+  dest="target/candidate/$triple/release"
+  mkdir -p "$dest"
+  cp "target/$triple/release/$binary" "$dest/"
+  if [[ $RUNNER_OS == macOS ]]; then cp "target/$triple/release/sensei-desktop" "$dest/"; fi
+done

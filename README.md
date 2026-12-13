@@ -809,11 +809,12 @@ Pull requests and pushes to `main` run formatting, Clippy, and tests on
 macOS, Linux, and Windows. Linux also checks the GoReleaser configuration.
 Ordinary builds skip the optimized release targets.
 
-When the Mac check sees a release tag on the checked commit, it reuses that
-runner to compile five CLI targets and two Mac companion targets. CI caches
-compiled dependencies and retains the seven executables for two days.
-The release waits for a successful main run and uses its matching artifact.
-A late tag or expired artifact runs the same build once in the release job.
+When a runner sees a release tag on its commit, it builds its own platform's
+CLI targets. The Mac also builds both architectures of the companion.
+These builds run in parallel and cache dependencies separately. GitHub keeps
+the seven executables for two days. After CI passes, the release collects
+the matching artifacts and builds only missing platforms, for example when
+a tag arrived after a runner finished.
 
 The app combines both Mac architectures of each executable with `lipo`.
 The release signs the nested CLI and the app, notarizes and staples the app,

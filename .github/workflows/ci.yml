@@ -23,7 +23,7 @@ jobs:
     name: Rust checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # A cold Windows run builds native dependencies for lint and tests.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 90 || 60 }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -95,10 +95,10 @@ jobs:
             target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-      # Reuse this Mac after validation. Untagged pushes and PRs never
+      # Reuse each runner after validation. Untagged pushes and PRs never
       # compile optimized binaries or acquire a dedicated snapshot runner.
       - name: Look for a release tag on the checked commit
-        if: runner.os == 'macOS' && github.event_name == 'push'
+        if: github.event_name == 'push'
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,37 +108,8 @@ jobs:
             awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/ && !found {print; found=1}')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Set up release builds
+      - name: Build release binaries for this platform
         if: steps.tag.outputs.tag != ''
-        id: toolchain
-        uses: ./.github/actions/release-toolchain
-      - name: Compile CLI and desktop binaries once
-        if: steps.tag.outputs.tag != ''
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: bash scripts/build-candidate.sh "$TAG"
-      - name: Share versioned binaries with the release job
-        if: steps.tag.outputs.tag != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: ./.github/actions/build-platform
         with:
-          name: unsigned-${{ github.sha }}-${{ steps.tag.outputs.tag }}
-          retention-days: 2
-          if-no-files-found: error
-          overwrite: true
-          path: |
-            target/aarch64-apple-darwin/release/sensei
-            target/x86_64-apple-darwin/release/sensei
-            target/aarch64-apple-darwin/release/sensei-desktop
-            target/x86_64-apple-darwin/release/sensei-desktop
-            target/aarch64-unknown-linux-gnu/release/sensei
-            target/x86_64-unknown-linux-gnu/release/sensei
-            target/x86_64-pc-windows-gnu/release/sensei.exe
-      - name: Save compiled dependencies for releases
-        if: steps.tag.outputs.tag != '' && steps.toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            target/*/release
-            target/release
-          key: ${{ steps.toolchain.outputs.cache-key }}
+          tag: ${{ steps.tag.outputs.tag }}

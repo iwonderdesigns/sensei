@@ -1,0 +1,52 @@
+name: Build platform binaries
+description: Compile and share only this host's release targets
+inputs:
+  tag:
+    required: true
+    description: Release tag to embed
+runs:
+  using: composite
+  steps:
+    - name: Prepare native tools
+      id: rust
+      shell: bash
+      run: |
+        rustup default stable
+        echo "version=$(rustup run stable rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+        if [[ $RUNNER_OS == Linux ]]; then
+          sudo apt-get update -qq
+          sudo apt-get install -y g++-aarch64-linux-gnu
+        elif [[ $RUNNER_OS == macOS ]]; then
+          command -v cmake >/dev/null || brew install cmake
+        fi
+    - name: Restore release dependencies
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          target/*/release
+          target/release
+        key: platform-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'desktop/Cargo.lock', '.cargo/config.toml') }}
+        restore-keys: |
+          platform-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+    - name: Compile platform binaries
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+      run: bash scripts/build-candidate.sh "$TAG"
+    - name: Share platform binaries
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: unsigned-${{ github.sha }}-${{ inputs.tag }}-${{ runner.os }}
+        retention-days: 2
+        if-no-files-found: error
+        overwrite: true
+        path: target/candidate/
+    - name: Save release dependencies
+      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          target/*/release
+          target/release
+        key: ${{ steps.cache.outputs.cache-primary-key }}

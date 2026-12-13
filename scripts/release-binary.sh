@@ -15,7 +15,9 @@ if [[ $SENSEI_VERSION != "$GITHUB_REF_NAME" ]]; then
   exit 1
 fi
 path="$target/release/$binary"
+# Local snapshots cross-compile with MinGW. Release CI uses native MSVC.
+source_path=${path/x86_64-pc-windows-gnu/x86_64-pc-windows-msvc}
 mkdir -p "target/$target/release"
-if [[ ! "$SENSEI_PREBUILT_DIR/$path" -ef "target/$path" ]]; then
-  install -m 755 "$SENSEI_PREBUILT_DIR/$path" "target/$path"
+if [[ ! "$SENSEI_PREBUILT_DIR/$source_path" -ef "target/$path" ]]; then
+  install -m 755 "$SENSEI_PREBUILT_DIR/$source_path" "target/$path"
 fi
