@@ -661,6 +661,18 @@ notes with the same title need `--id`.
 Sensei can ask a coding agent you already use for suggestions. For now, the
 Secrets tab uses it to rename several items at once.
 
+In **Settings**, press **a** to open **Agents**. Use ↑↓ to select a row
+and Space to change it. Changes save immediately.
+
+- **Available agents** lists installed agents Sensei can start. Disable any
+  you want to exclude, then cycle **Default** to choose an agent. Press **r**
+  to rescan after installing one.
+- **Interactions** lets you choose a separate agent for **Rename secrets**.
+  Choose **Use default** to follow future changes to the default.
+
+Press **m** to return to Memory. The CLI sets the same default. Use it to
+replace a custom command. `sensei agent clear` clears both assignments.
+
 ```sh
 sensei agent list         # which are installed, and how to install the rest
 sensei agent set          # choose from the installed agents

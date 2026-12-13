@@ -129,6 +129,10 @@ fn read(path: &Path) -> Result<DocumentMut> {
 
 fn load_from(path: &Path) -> Result<Option<Agent>> {
     let document = read(path)?;
+    default_agent(&document, path)
+}
+
+fn default_agent(document: &DocumentMut, path: &Path) -> Result<Option<Agent>> {
     let Some(agent) = document.get("agent") else {
         return Ok(None);
     };
@@ -155,11 +159,31 @@ fn load_from(path: &Path) -> Result<Option<Agent>> {
 
 fn save_to(path: &Path, agent: Option<&Agent>) -> Result<()> {
     let mut document = read(path)?;
+    if agent.is_none() {
+        if let Some(table) = document
+            .get_mut("agent_preferences")
+            .and_then(Item::as_table_like_mut)
+        {
+            table.remove("rename");
+        } else if !document.contains_key("agent") {
+            return Ok(());
+        }
+    } else if let Some(Agent::Named(name)) = agent
+        && let Some(disabled) = document
+            .get_mut("agent_preferences")
+            .and_then(|t| t.get_mut("disabled"))
+            .and_then(Item::as_array_mut)
+    {
+        disabled.retain(|v| v.as_str() != Some(name.as_str()));
+    }
+    set_default(&mut document, path, agent)?;
+    write_document(path, &document)
+}
+
+fn set_default(document: &mut DocumentMut, path: &Path, agent: Option<&Agent>) -> Result<()> {
     match agent {
         None => {
-            if document.remove("agent").is_none() {
-                return Ok(());
-            }
+            document.remove("agent");
         }
         Some(agent) => {
             let table = document
@@ -177,6 +201,82 @@ fn save_to(path: &Path, agent: Option<&Agent>) -> Result<()> {
             };
         }
     }
+    Ok(())
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Preferences {
+    pub default: Option<Agent>,
+    pub rename: Option<String>,
+    pub disabled: Vec<String>,
+}
+
+impl Preferences {
+    pub fn load(path: &Path) -> Result<Self> {
+        Self::parse(&read(path)?, path)
+    }
+    fn parse(doc: &DocumentMut, path: &Path) -> Result<Self> {
+        let table = doc
+            .get("agent_preferences")
+            .map(|v| v.as_table_like().context("Invalid agent preferences"))
+            .transpose()?;
+        let rename = table
+            .and_then(|t| t.get("rename"))
+            .map(|v| v.as_str().map(String::from).context("Invalid rename agent"))
+            .transpose()?;
+        let mut disabled = vec![];
+        if let Some(list) = table.and_then(|t| t.get("disabled")) {
+            for v in list.as_array().context("Invalid disabled agents")? {
+                disabled.push(v.as_str().context("Invalid disabled agent")?.to_owned());
+            }
+        }
+        Ok(Self {
+            default: default_agent(doc, path)?,
+            rename,
+            disabled,
+        })
+    }
+    pub fn save(&self, path: &Path, previous: &Self) -> Result<()> {
+        let mut doc = read(path)?;
+        ensure!(
+            Self::parse(&doc, path)? == *previous,
+            "Agent settings changed. Reload first."
+        );
+        if self.default != previous.default {
+            set_default(&mut doc, path, self.default.as_ref())?;
+        }
+        if self.rename != previous.rename || self.disabled != previous.disabled {
+            let table = doc
+                .entry("agent_preferences")
+                .or_insert_with(|| Item::Table(Table::new()))
+                .as_table_like_mut()
+                .context("Invalid agent preferences")?;
+            if self.rename != previous.rename {
+                if let Some(name) = &self.rename {
+                    table.insert("rename", value(name));
+                } else {
+                    table.remove("rename");
+                }
+            }
+            if self.disabled != previous.disabled {
+                table.insert("disabled", value(self.disabled.iter().collect::<Array>()));
+            }
+        }
+        write_document(path, &doc)
+    }
+    pub fn for_rename(self) -> Result<Option<Agent>> {
+        let choice = self.rename.map(Agent::Named).or(self.default);
+        if let Some(Agent::Named(name)) = &choice {
+            ensure!(
+                !self.disabled.contains(name),
+                "Selected agent is disabled. Check Settings → Agents."
+            );
+        }
+        Ok(choice)
+    }
+}
+
+fn write_document(path: &Path, document: &DocumentMut) -> Result<()> {
     let write = || -> Result<()> {
         // Settings are often a link into a folder of dotfiles; keep the link.
         let target = fs::canonicalize(path).unwrap_or_else(|_| path.into());

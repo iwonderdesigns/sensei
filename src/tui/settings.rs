@@ -1,3 +1,4 @@
+mod agents;
 use super::{feature::Feature, theme::theme, widgets::Hint};
 use crate::catalog::{Catalog, knowledge::*};
 use anyhow::Result;
@@ -22,6 +23,8 @@ fn with_catalog(db: Catalog) -> Result<Box<dyn Feature>> {
         quit: false,
         targets: vec![],
         sidebar: false,
+        agents: None,
+        nav: Rect::default(),
     }))
 }
 struct Settings {
@@ -35,8 +38,25 @@ struct Settings {
     quit: bool,
     targets: Vec<(Rect, usize)>,
     sidebar: bool,
+    agents: Option<agents::Agents>,
+    nav: Rect,
 }
 impl Settings {
+    fn page(&mut self, agents: bool) {
+        self.targets.clear();
+        self.notice.clear();
+        self.agents = if agents {
+            match agents::Agents::open() {
+                Ok(page) => Some(page),
+                Err(_) => {
+                    self.notice = "Cannot load agent settings. Check config.toml.".into();
+                    None
+                }
+            }
+        } else {
+            None
+        };
+    }
     fn refresh(&mut self) -> Result<()> {
         let next = rows(&self.db)?;
         self.selected = self
@@ -89,7 +109,12 @@ impl Feature for Settings {
         "Settings"
     }
     fn status(&self) -> Line<'static> {
-        "Memory".into()
+        if self.agents.is_some() {
+            "Agents"
+        } else {
+            "Memory"
+        }
+        .into()
     }
     fn has_modal(&self) -> bool {
         self.dialog.is_some()
@@ -98,7 +123,8 @@ impl Feature for Settings {
         std::mem::take(&mut self.quit)
     }
     fn tick(&mut self) -> Result<()> {
-        if self.dialog.is_none()
+        if self.agents.is_none()
+            && self.dialog.is_none()
             && self.last.elapsed() > Duration::from_secs(2)
             && self.refresh().is_err()
         {
@@ -119,8 +145,20 @@ impl Feature for Settings {
             Char('q') => self.quit = true,
             Left | Esc => self.sidebar = true,
             Right | Enter if self.sidebar => self.sidebar = false,
-            Char('?') => self.dialog = Some('?'),
+            Char('a') => {
+                self.page(true);
+                self.sidebar = false;
+            }
+            Char('m') => {
+                self.page(false);
+                self.sidebar = false;
+            }
+            Down if self.sidebar => self.page(true),
+            Up if self.sidebar => self.page(false),
             _ if self.sidebar => {}
+            Char('r') if self.agents.is_some() => self.page(true),
+            code if self.agents.is_some() => self.agents.as_mut().unwrap().key(code),
+            Char('?') => self.dialog = Some('?'),
             Down => self.selected = (self.selected + 1).min(self.rows.len()),
             Up => self.selected = self.selected.saturating_sub(1),
             Char(' ') | Enter => {
@@ -141,18 +179,39 @@ impl Feature for Settings {
         Ok(())
     }
     fn click(&mut self, p: Position) -> Result<()> {
+        if self.dialog.is_none() && self.nav.contains(p) {
+            self.page(p.y != self.nav.y);
+            self.sidebar = false;
+            return Ok(());
+        }
         if self.dialog.is_none()
             && let Some(&(_, i)) = self.targets.iter().find(|(a, _)| a.contains(p))
         {
             self.sidebar = false;
+            if let Some(page) = &mut self.agents {
+                page.click(i);
+                return Ok(());
+            }
             self.selected = i;
             self.key(KeyCode::Enter.into())?;
         }
         Ok(())
     }
     fn hints(&self) -> (Vec<Hint>, Vec<Hint>) {
+        if self.agents.is_some() {
+            return (
+                vec![
+                    ("m", "Memory"),
+                    ("↑↓", "Select"),
+                    ("Space", "Change"),
+                    ("r", "Reload"),
+                ],
+                vec![("q", "Quit")],
+            );
+        }
         (
             vec![
+                ("a", "Agents"),
                 ("↑↓", "Select"),
                 ("Space", "Change"),
                 ("s", "Sync"),
@@ -166,18 +225,34 @@ impl Feature for Settings {
         let t = theme();
         self.targets.clear();
         let mut a = area.inner(Margin::new(1, 0));
+        self.nav = Rect::default();
         if a.width >= 82 {
             let [nav, main] =
                 Layout::horizontal([Constraint::Length(16), Constraint::Min(0)]).areas(a);
-            f.render_widget(
-                Paragraph::new(" Memory ").style(if self.sidebar {
-                    t.selected()
-                } else {
-                    t.title()
-                }),
-                nav,
-            );
+            self.nav = Rect::new(nav.x, nav.y, nav.width, nav.height.min(2));
+            let links = [" Memory ", " Agents "]
+                .into_iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let active = i == usize::from(self.agents.is_some());
+                    Line::styled(
+                        name,
+                        if !active {
+                            t.muted()
+                        } else if self.sidebar {
+                            t.selected()
+                        } else {
+                            t.title()
+                        },
+                    )
+                })
+                .collect::<Vec<_>>();
+            f.render_widget(Paragraph::new(links), nav);
             a = main;
+        }
+        if let Some(page) = &self.agents {
+            page.draw(f, a, self.sidebar, &mut self.targets);
+            return;
         }
         let label = if self.sidebar {
             "Memory   → Open"

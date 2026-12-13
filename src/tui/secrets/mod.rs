@@ -162,7 +162,7 @@ enum Work {
 type FindAgent = fn() -> Result<Option<(String, Ask)>>;
 
 fn find_agent() -> Result<Option<(String, Ask)>> {
-    let Some(agent) = agent::load()? else {
+    let Some(agent) = agent::Preferences::load(&crate::paths::config_path()?)?.for_rename()? else {
         return Ok(None);
     };
     agent.check()?;
@@ -413,7 +413,7 @@ impl SecretsTab {
             Ok(None) => self.report(
                 "No coding agent is set",
                 format!(
-                    "Renaming several items at once asks a coding agent for names. {}",
+                    "Renaming several items at once asks a coding agent for names. Open Settings → Agents. {}",
                     agent::setup_hint()
                 ),
             ),
