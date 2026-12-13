@@ -22,7 +22,7 @@ jobs:
   check:
     name: Rust checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # A cold Windows run builds native dependencies for lint, tests, and release.
+    # A cold Windows run builds native dependencies for lint and tests.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
     strategy:
       fail-fast: false
@@ -71,8 +71,9 @@ jobs:
           key: ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
           restore-keys: |
             ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+      # The snapshot job owns all optimized builds.
       - name: Validate
-        run: task check release:check
+        run: task fmt:check lint test release:check
       - name: Keep only dependencies in the cache
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         run: cargo clean --locked --package sensei

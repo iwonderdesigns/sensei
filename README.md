@@ -779,10 +779,11 @@ Live capture also needs manual permission and hardware checks:
 
 ## CI and releases
 
-GitHub Actions runs formatting, Clippy, tests, and a release build on macOS,
-Linux, and Windows for pushes to `main` and pull requests. Each OS caches Cargo
-dependencies separately. Only pushes to `main` save caches. A separate
-macOS job builds all five unsigned release targets with GoReleaser.
+For pushes to `main` and pull requests, GitHub Actions checks formatting,
+runs Clippy and tests, and validates the GoReleaser configuration on macOS,
+Linux, and Windows. Each OS caches Cargo dependencies separately. Only pushes
+to `main` save caches. A separate macOS snapshot job handles all optimized
+builds, packaging five unsigned release targets with GoReleaser.
 
 A release waits for CI to pass on the tagged commit. For the fastest release,
 push the tag right after pushing `main`. If the tag exists when the snapshot
