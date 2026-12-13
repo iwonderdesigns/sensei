@@ -1,4 +1,19 @@
-use std::process::Command;
+use std::{
+    process::{Command, Output},
+    time::Duration,
+};
+
+// Check that callers capturing stdout see EOF while the server is still alive.
+fn captured(mut command: Command) -> Output {
+    let label = format!("{command:?}");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(command.output());
+    });
+    rx.recv_timeout(Duration::from_secs(70))
+        .unwrap_or_else(|e| panic!("{label} failed to return: {e}"))
+        .unwrap()
+}
 
 #[test]
 fn server_lifecycle_is_scoped_to_the_catalog() {
@@ -10,7 +25,7 @@ fn server_lifecycle_is_scoped_to_the_catalog() {
         cmd
     };
     let run = |action| {
-        let output = command("test.db", action).output().unwrap();
+        let output = captured(command("test.db", action));
         assert!(
             output.status.success(),
             "{}",
@@ -21,7 +36,11 @@ fn server_lifecycle_is_scoped_to_the_catalog() {
     struct Cleanup(Command);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            let _ = self.0.output();
+            let _ = self
+                .0
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
         }
     }
     let _cleanup = Cleanup(command("test.db", "stop"));
@@ -29,8 +48,8 @@ fn server_lifecycle_is_scoped_to_the_catalog() {
     let first = run("restart");
     assert!(first.contains("running"));
     assert_eq!(first, run("status"));
-    assert!(!command("test.db", "run").output().unwrap().status.success());
-    let other = command("other.db", "status").output().unwrap();
+    assert!(!captured(command("test.db", "run")).status.success());
+    let other = captured(command("other.db", "status"));
     assert!(String::from_utf8(other.stdout).unwrap().contains("stopped"));
     let second = run("restart");
     assert_ne!(first, second);

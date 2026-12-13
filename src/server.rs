@@ -217,7 +217,13 @@ impl Server {
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x00000008 | 0x00000200);
+        {
+            prevent_stdio_inheritance()?;
+            std::os::windows::process::CommandExt::creation_flags(
+                &mut cmd,
+                0x00000008 | 0x00000200,
+            );
+        }
         let mut child = cmd
             .args(["server", "run"])
             .stdin(Stdio::null())
@@ -245,4 +251,33 @@ impl Server {
             thread::sleep(Duration::from_millis(100));
         }
     }
+}
+
+// Windows can pass inheritable handles to a child even when its own stdio
+// points at NUL. A duplicate of a launcher's output pipe prevents the
+// caller of "server restart" from seeing EOF until the daemon exits.
+#[cfg(windows)]
+fn prevent_stdio_inheritance() -> std::io::Result<()> {
+    use std::{io, os::windows::io::AsRawHandle};
+    use windows_sys::Win32::Foundation::{
+        ERROR_INVALID_HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+    };
+    for handle in [
+        io::stdin().as_raw_handle(),
+        io::stdout().as_raw_handle(),
+        io::stderr().as_raw_handle(),
+    ] {
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            continue;
+        }
+        // SAFETY: These are borrowed standard handles. Only the inheritance
+        // flag is changed. Detached processes may have no console handles.
+        if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_INVALID_HANDLE as i32) {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
 }
