@@ -780,14 +780,18 @@ Live capture also needs manual permission and hardware checks:
 ## CI and releases
 
 GitHub Actions runs formatting, Clippy, tests, and a release build on macOS,
-Linux, and Windows for pushes to `main` and pull requests. A separate macOS job
-builds all five release targets with GoReleaser, without signing or publishing.
-On `main` it also saves the compiled dependencies, which releases reuse. Sensei
-itself is always compiled fresh. Pull requests cannot write to that cache.
+Linux, and Windows for pushes to `main` and pull requests. Each OS caches Cargo
+dependencies separately. Only pushes to `main` save caches. A separate
+macOS job builds all five unsigned release targets with GoReleaser.
 
-A release waits for CI to pass on the tagged commit and stops if it fails, so it
-is quickest to tag once CI is green. After fixing or rerunning CI, rerun the
-release from its Actions page.
+A release waits for CI to pass on the tagged commit. For the fastest release,
+push the tag right after pushing `main`. If the tag exists when the snapshot
+build starts, CI embeds that version and shares the unsigned binaries for two
+days. The release uses only the matching tag and commit from the verified
+`main` run. A late tag or expired artifact triggers a fresh build. Both paths
+sign and notarize the macOS binaries before packaging and publishing.
+
+After fixing or rerunning CI, rerun the release from its Actions page.
 
 Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 

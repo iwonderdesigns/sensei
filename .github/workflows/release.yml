@@ -19,6 +19,9 @@ jobs:
   # Runs on Linux so that waiting for CI does not occupy a macOS machine.
   verify:
     name: Require a passing CI run
+    outputs:
+      run: ${{ steps.ci.outputs.run }}
+      artifact: ${{ steps.ci.outputs.artifact }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -36,6 +39,7 @@ jobs:
           [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
       - name: Wait for CI on this commit
+        id: ci
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -57,10 +61,20 @@ jobs:
             exit 1
           fi
 
+          # Only accept an artifact from the successful main push verified above.
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          name="unsigned-$commit-$GITHUB_REF_NAME"
+          available=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" \
+            --jq '.artifacts[] | select(.expired == false) | .name')
+          if grep -Fxq "$name" <<< "$available"; then
+            echo "artifact=$name" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
     needs: verify
     permissions:
       contents: write
+      actions: read
     # ScreenCaptureKit's Swift bridge needs Apple's SDK and Swift toolchain.
     runs-on: macos-latest
     timeout-minutes: 90
@@ -87,6 +101,17 @@ jobs:
             echo "::error::Missing repository secrets: ${missing[*]}"
             exit 1
           fi
+      - name: Download unsigned binaries from the verified CI run
+        if: needs.verify.outputs.artifact != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.verify.outputs.run }}
+          name: ${{ needs.verify.outputs.artifact }}
+          path: ${{ runner.temp }}/unsigned
+      - name: Select verified binaries
+        if: needs.verify.outputs.artifact != ''
+        run: echo "SENSEI_PREBUILT_DIR=$RUNNER_TEMP/unsigned" >> "$GITHUB_ENV"
       - name: Set up release builds
         uses: ./.github/actions/release-toolchain
       - name: Publish signed and notarized release

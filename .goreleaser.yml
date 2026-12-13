@@ -2,13 +2,16 @@ version: 2
 
 project_name: sensei
 
+snapshot:
+  version_template: '{{ if isEnvSet "SENSEI_CANDIDATE" }}{{ .Env.SENSEI_CANDIDATE }}{{ else }}{{ .Version }}-SNAPSHOT-{{ .ShortCommit }}{{ end }}'
+
 # Swift bridge for ScreenCaptureKit only builds on a macOS host, so releases run
 # on macOS: Apple targets use Cargo, Linux uses Zig, and Windows uses MinGW.
 builds:
   - id: sensei-macos
     builder: rust
+    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
     binary: sensei
-    tool: cargo
     command: build
     flags: [--release, --locked]
     targets:
@@ -18,6 +21,7 @@ builds:
       - SENSEI_VERSION=v{{ .Version }}
   - id: sensei-linux
     builder: rust
+    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
     binary: sensei
     command: zigbuild
     flags: [--release, --locked]
@@ -28,6 +32,7 @@ builds:
       - SENSEI_VERSION=v{{ .Version }}
   - id: sensei-windows
     builder: rust
+    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
     binary: sensei
     command: build
     flags: [--release, --locked]

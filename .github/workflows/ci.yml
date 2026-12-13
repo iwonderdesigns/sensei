@@ -61,29 +61,31 @@ jobs:
           distribution: goreleaser
           version: v2.20.3
           install-only: true
-      - name: Restore Windows build cache
-        if: runner.os == 'Windows'
-        id: windows-cache
+      - name: Restore Rust build cache
+        id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             target
-          key: ci-check-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
+          key: ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
           restore-keys: |
-            ci-check-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+            ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
       - name: Validate
         run: task check release:check
-      - name: Save Windows build cache
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && steps.windows-cache.outputs.cache-hit != 'true'
+      - name: Keep only dependencies in the cache
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        run: cargo clean --locked --package sensei
+      - name: Save Rust build cache
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ steps.windows-cache.outputs.cache-primary-key }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-  # Exercise the actual release build paths before a tag is pushed.
+  # Exercise the actual release build paths on every CI run.
   snapshot:
     name: Cross-platform release snapshot
     runs-on: macos-latest
@@ -97,8 +99,42 @@ jobs:
       - name: Set up release builds
         id: toolchain
         uses: ./.github/actions/release-toolchain
+      # The release script usually pushes a tag while the toolchain installs.
+      # A later tag still works, but requires a fresh release build.
+      - name: Look for a release tag on this commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" |
+            jq -r --arg sha "$GITHUB_SHA" '.[] | select(.commit.sha == $sha) | .name' |
+            awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/ && !found {print; found=1}')
+          if [[ -n $tag ]]; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "SENSEI_CANDIDATE=${tag#v}" >> "$GITHUB_ENV"
+          fi
       - name: Build unsigned release archives
         run: goreleaser release --snapshot --clean --skip=publish --timeout=45m
+      - name: Verify the embedded release version
+        if: steps.candidate.outputs.tag != ''
+        run: |
+          binary=target/aarch64-apple-darwin/release/sensei
+          [[ $("$binary" --version) == "sensei v$SENSEI_CANDIDATE" ]]
+      - name: Share versioned binaries with the release job
+        if: steps.candidate.outputs.tag != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-${{ github.sha }}-${{ steps.candidate.outputs.tag }}
+          retention-days: 2
+          if-no-files-found: error
+          overwrite: true
+          path: |
+            target/aarch64-apple-darwin/release/sensei
+            target/x86_64-apple-darwin/release/sensei
+            target/aarch64-unknown-linux-gnu/release/sensei
+            target/x86_64-unknown-linux-gnu/release/sensei
+            target/x86_64-pc-windows-gnu/release/sensei.exe
       - name: Save compiled dependencies for releases
         if: github.ref == 'refs/heads/main' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

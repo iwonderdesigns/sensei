@@ -30,6 +30,7 @@ runs:
     # Only a push to main saves this cache (see ci.yml). Caches from pull
     # requests cannot be read here, so a release trusts nothing unmerged.
     - name: Restore compiled dependencies
+      if: env.SENSEI_PREBUILT_DIR == ''
       id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -41,6 +42,7 @@ runs:
           release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
     # Keep only dependencies, so that Sensei itself is always compiled here.
     - name: Discard cached builds of Sensei
+      if: steps.cache.outputs.cache-matched-key != ''
       shell: bash
       run: |
         for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnu; do
