@@ -96,6 +96,13 @@ impl Theme {
             Tone::Info => base.fg(Color::Black).bg(Color::Cyan),
         }
     }
+    pub fn active_tab(self) -> Style {
+        if self.color {
+            self.title().fg(Color::Black).bg(Color::White)
+        } else {
+            self.title().add_modifier(Modifier::REVERSED)
+        }
+    }
     pub fn brand(self) -> Style {
         if self.color {
             Style::new()
@@ -120,10 +127,13 @@ mod tests {
             mono.error(),
             mono.recording(),
             mono.selected(),
+            mono.active_tab(),
         ] {
             assert_eq!(style.fg, None);
             assert_eq!(style.bg, None);
         }
+        assert!(mono.active_tab().add_modifier.contains(Modifier::REVERSED));
+        assert_eq!(Theme::new(true).active_tab().bg, Some(Color::White));
         assert!(mono.selected().add_modifier.contains(Modifier::REVERSED));
         assert!(mono.muted().add_modifier.contains(Modifier::DIM));
         assert_eq!(Theme::new(true).accent().fg, Some(Color::Cyan));

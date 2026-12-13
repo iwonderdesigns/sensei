@@ -38,6 +38,8 @@ tasks:
       SENSEI_VERSION: '{{.VERSION}}'
     cmds:
       - cargo build --release --locked
+      - cmd: sh scripts/sign-local.sh
+        platforms: [darwin]
 
   run:
     desc: Build and run the CLI (task run -- record --duration 5s)

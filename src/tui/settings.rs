@@ -5,7 +5,7 @@ use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     prelude::*,
-    widgets::{Paragraph, Wrap},
+    widgets::{Block, Borders, Paragraph, Wrap},
 };
 use std::time::{Duration, Instant};
 pub(super) fn open() -> Result<Box<dyn Feature>> {
@@ -24,7 +24,7 @@ fn with_catalog(db: Catalog) -> Result<Box<dyn Feature>> {
         targets: vec![],
         sidebar: false,
         agents: None,
-        nav: Rect::default(),
+        nav: [Rect::default(); 2],
     }))
 }
 struct Settings {
@@ -39,7 +39,7 @@ struct Settings {
     targets: Vec<(Rect, usize)>,
     sidebar: bool,
     agents: Option<agents::Agents>,
-    nav: Rect,
+    nav: [Rect; 2],
 }
 impl Settings {
     fn page(&mut self, agents: bool) {
@@ -179,8 +179,10 @@ impl Feature for Settings {
         Ok(())
     }
     fn click(&mut self, p: Position) -> Result<()> {
-        if self.dialog.is_none() && self.nav.contains(p) {
-            self.page(p.y != self.nav.y);
+        if self.dialog.is_none()
+            && let Some(index) = self.nav.iter().position(|rect| rect.contains(p))
+        {
+            self.page(index == 1);
             self.sidebar = false;
             return Ok(());
         }
@@ -225,29 +227,34 @@ impl Feature for Settings {
         let t = theme();
         self.targets.clear();
         let mut a = area.inner(Margin::new(1, 0));
-        self.nav = Rect::default();
+        self.nav.fill(Rect::default());
         if a.width >= 82 {
-            let [nav, main] =
-                Layout::horizontal([Constraint::Length(16), Constraint::Min(0)]).areas(a);
-            self.nav = Rect::new(nav.x, nav.y, nav.width, nav.height.min(2));
-            let links = [" Memory ", " Agents "]
+            let [nav, main] = Layout::horizontal([Constraint::Length(16), Constraint::Min(0)])
+                .spacing(1)
+                .areas(a);
+            let divider = Block::new()
+                .borders(Borders::RIGHT)
+                .border_style(t.border());
+            let inner = divider.inner(nav);
+            f.render_widget(divider, nav);
+            for (i, (name, description)) in [("Memory", "Data sources"), ("Agents", "AI defaults")]
                 .into_iter()
                 .enumerate()
-                .map(|(i, name)| {
-                    let active = i == usize::from(self.agents.is_some());
-                    Line::styled(
-                        name,
-                        if !active {
-                            t.muted()
-                        } else if self.sidebar {
-                            t.selected()
-                        } else {
-                            t.title()
-                        },
-                    )
-                })
-                .collect::<Vec<_>>();
-            f.render_widget(Paragraph::new(links), nav);
+            {
+                let active = i == usize::from(self.agents.is_some());
+                let mut style = if active { t.key() } else { Style::default() };
+                if active && self.sidebar {
+                    style = style.add_modifier(Modifier::UNDERLINED);
+                }
+                let bar = super::widgets::selection_bar(active);
+                let lines = vec![
+                    Line::from(vec![bar.clone(), Span::styled(name, style)]),
+                    Line::from(vec![bar, Span::styled(description, t.muted())]),
+                ];
+                let y = inner.y.saturating_add(3 * i as u16);
+                self.nav[i] = Rect::new(inner.x, y, inner.width, 2).intersection(inner);
+                f.render_widget(Paragraph::new(lines), self.nav[i]);
+            }
             a = main;
         }
         if let Some(page) = &self.agents {
@@ -359,9 +366,26 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("test.db");
         let mut tab = with_catalog(Catalog::open_for_tests(&path)?)?;
-        for width in [32, 80, 120] {
+        for width in [32, 80, 84, 120] {
             let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(width, 18))?;
             terminal.draw(|f| tab.draw(f, f.area()))?;
+            if width >= 84 {
+                let buffer = terminal.backend().buffer();
+                assert_eq!(buffer[(14, 1)].symbol(), "s");
+                assert_eq!(buffer[(15, 1)].symbol(), " ");
+                assert_eq!(buffer[(16, 1)].symbol(), "│");
+                assert_eq!(buffer[(1, 0)].symbol(), "▌");
+                assert_eq!(buffer[(1, 1)].symbol(), "▌");
+                assert_eq!(buffer[(3, 4)].symbol(), "A");
+                tab.key(KeyCode::Left.into())?;
+                terminal.draw(|f| tab.draw(f, f.area()))?;
+                assert!(
+                    terminal.backend().buffer()[(3, 0)]
+                        .modifier
+                        .contains(Modifier::UNDERLINED)
+                );
+                tab.key(KeyCode::Right.into())?;
+            }
         }
         tab.key(KeyCode::Char(' ').into())?;
         tab.key(KeyCode::Enter.into())?;

@@ -790,6 +790,12 @@ cross-builds use MinGW. Snapshot artifacts go into the ignored `dist/` directory
 Command Line Tools alone can build the host architecture, but may omit the
 Intel Swift compatibility libraries required for the complete release.
 
+On macOS, `task build` and `task run` sign local builds with the sole valid
+Developer ID Application identity. To select a specific certificate, set
+`SENSEI_SIGN_IDENTITY` to its fingerprint from `security find-identity -v -p codesigning`.
+Without a unique match or an explicit identity, the build keeps Cargo's signature.
+Keychain may ask for access once more after switching identities.
+
 Once changes are committed and pushed, preview or publish from a clean `main`
 that matches `origin/main`:
 

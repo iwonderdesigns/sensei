@@ -283,19 +283,20 @@ fn draw_header(frame: &mut Frame, area: Rect, workspace: &mut Workspace) {
         .padding(Padding::horizontal(1));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let mut spans = vec![Span::styled(" sensei ", theme.brand()), Span::raw("   ")];
+    let mut spans = vec![Span::styled(" sensei ", theme.brand()), Span::raw("  ")];
     let mut column = inner.x + spans.iter().map(|span| span.width() as u16).sum::<u16>();
     for (index, feature) in workspace.features.iter().enumerate() {
         if index > 0 {
-            let divider = Span::styled("  ·  ", theme.muted());
+            let divider = Span::styled(" · ", theme.muted());
             column += divider.width() as u16;
             spans.push(divider);
         }
-        let tab = if index == workspace.selected {
-            Span::styled(feature.title(), theme.title())
+        let style = if index == workspace.selected {
+            theme.active_tab()
         } else {
-            Span::styled(feature.title(), theme.muted())
+            theme.muted()
         };
+        let tab = Span::styled(format!(" {} ", feature.title()), style);
         let width = tab.width() as u16;
         workspace.tabs.push(
             Rect::new(column, inner.y, width, 1).intersection(inner),
