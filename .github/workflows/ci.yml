@@ -35,11 +35,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Set up Rust
-        id: rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
-          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - name: Install Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
         with:
@@ -63,40 +60,29 @@ jobs:
           distribution: goreleaser
           version: v2.20.3
           install-only: true
-      - name: Restore Rust build cache
-        id: rust-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
-          restore-keys: |
-            ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+      - name: Restore optimized dependencies
+        id: deps
+        uses: ./.github/actions/restore-rust
       - name: Check desktop formatting and packaging scripts
         if: runner.os == 'macOS'
         run: |
           cargo fmt --manifest-path desktop/Cargo.toml -- --check
           for script in scripts/{build-candidate,package-desktop,publish-cask}.sh; do bash -n "$script"; done
       - name: Validate
-        run: task fmt:check lint test
+        env:
+          HOST: ${{ steps.deps.outputs.host }}
+        run: |
+          task fmt:check
+          # Only the test copy of Sensei needs the temporary catalog key.
+          # Keep dependencies identical to the explicit release target.
+          args=(--locked --release --target "$HOST" --config profile.release.package.sensei.debug-assertions=true)
+          cargo clippy "${args[@]}" --all-targets -- -D warnings
+          cargo test "${args[@]}"
       - name: Validate release configuration
         if: runner.os == 'Linux'
         run: task release:check
-      - name: Keep only dependencies in the cache
-        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        run: cargo clean --locked --package sensei
-      - name: Save Rust build cache
-        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-      # Reuse each runner after validation. Untagged pushes and PRs never
-      # compile optimized binaries or acquire a dedicated snapshot runner.
+      # Additional architectures and the companion are release-only.
       - name: Look for a release tag on the checked commit
         if: github.event_name == 'push'
         id: tag
@@ -113,3 +99,40 @@ jobs:
         uses: ./.github/actions/build-platform
         with:
           tag: ${{ steps.tag.outputs.tag }}
+
+      # Only trusted main builds populate caches shared with future tags.
+      # Upgrade a native-only cache once the other architectures are built.
+      - name: Select dependency cache to save
+        id: save
+        if: github.ref == 'refs/heads/main'
+        env:
+          PREFIX: ${{ steps.deps.outputs.prefix }}
+          MATCHED: ${{ steps.deps.outputs.matched }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if [[ $MATCHED == "${PREFIX}full" ]]; then exit 0; fi
+          kind=native
+          if [[ -n $TAG ]]; then kind=full; fi
+          if [[ $MATCHED != "$PREFIX$kind" ]]; then
+            echo "key=$PREFIX$kind" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Remove project binaries before caching
+        if: steps.save.outputs.key != ''
+        run: |
+          for dir in target/*/release; do
+            triple=${dir#target/}
+            triple=${triple%/release}
+            cargo clean --locked --release --package sensei --target "$triple"
+            if [[ $triple == *-apple-darwin && -f $dir/sensei-desktop ]]; then
+              cargo clean --manifest-path desktop/Cargo.toml --target-dir target --locked --release --package sensei-desktop --target "$triple"
+            fi
+          done
+      - name: Save optimized dependencies
+        if: steps.save.outputs.key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/*/release
+            target/release
+          key: ${{ steps.save.outputs.key }}

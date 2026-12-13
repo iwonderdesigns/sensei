@@ -807,7 +807,15 @@ Live capture also needs manual permission and hardware checks:
 
 Pull requests and pushes to `main` run formatting, Clippy, and tests on
 macOS, Linux, and Windows. Linux also checks the GoReleaser configuration.
-Ordinary builds skip the optimized release targets.
+Clippy and tests use the release profile with an explicit native target so
+the release builder can reuse optimized dependencies. CI enables debug
+assertions only for the Sensei package during checks to isolate test catalogs
+from the login keychain. The shipping build never uses this override.
+
+Each platform saves downloaded crates and compiled dependencies on `main`.
+A tagged main build also caches the additional architectures and Mac GUI.
+Tags that arrive later can restore these caches but cannot populate them
+for other tags. Ordinary pushes skip the extra targets and packaging.
 
 When a runner sees a release tag on its commit, it builds its own platform's
 CLI targets. The Mac also builds both architectures of the companion.

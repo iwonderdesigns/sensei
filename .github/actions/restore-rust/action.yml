@@ -1,0 +1,37 @@
+name: Restore optimized Rust dependencies
+description: Prefer a complete release cache, falling back to the native CI build
+outputs:
+  host:
+    description: Native Rust target
+    value: ${{ steps.rust.outputs.host }}
+  prefix:
+    description: Cache prefix for these dependencies
+    value: ${{ steps.rust.outputs.prefix }}
+  matched:
+    description: Restored cache key
+    value: ${{ steps.cache.outputs.cache-matched-key }}
+runs:
+  using: composite
+  steps:
+    - id: rust
+      shell: bash
+      env:
+        LOCKS: ${{ hashFiles('Cargo.lock', 'Cargo.toml', 'desktop/Cargo.lock', 'desktop/Cargo.toml', '.cargo/config.toml') }}
+      run: |
+        rustup default stable
+        host=$(rustc -vV | awk '/^host:/ {print $2}' | tr -d '\r')
+        version=$(rustc --version | cut -d' ' -f2)
+        echo "host=$host" >> "$GITHUB_OUTPUT"
+        echo "base=optimized-$host-$version-" >> "$GITHUB_OUTPUT"
+        echo "prefix=optimized-$host-$version-$LOCKS-" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry
+          target/*/release
+          target/release
+        key: ${{ steps.rust.outputs.prefix }}full
+        restore-keys: |
+          ${{ steps.rust.outputs.prefix }}native
+          ${{ steps.rust.outputs.base }}
