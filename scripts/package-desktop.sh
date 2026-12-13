@@ -7,11 +7,16 @@ tag=${1:?Expected release tag}
 version=${tag#v}
 src=${SENSEI_PREBUILT_DIR:?Expected the directory of compiled binaries}
 work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
 app="$work/Sensei.app"
 bin="$app/Contents/MacOS"
 zip="$PWD/target/Sensei_${version}_universal.zip"
 keychain="$work/signing.keychain-db"
+restore_search_list=false
 cleanup() {
+  if $restore_search_list; then
+    security list-keychains -d user -s "${original[@]}"
+  fi
   if [[ -f $keychain ]]; then security delete-keychain "$keychain"; fi
   rm -rf "$work"
 }
@@ -36,13 +41,27 @@ if [[ ${2:-} == --local ]]; then
 else
   password=$(openssl rand -hex 32)
   printf '%s' "${MACOS_SIGN_P12:?}" | base64 -D > "$work/signing.p12"
+  # codesign also needs the user search list for certificate chain lookup.
+  security list-keychains -d user > "$work/search-list"
+  original=()
+  while IFS= read -r path; do
+    [[ -z $path ]] || original+=("$path")
+  done < <(sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//' "$work/search-list")
+  [[ ${#original[@]} -gt 0 ]] || { echo "Empty keychain search list" >&2; exit 1; }
+  restore_search_list=true
   security create-keychain -p "$password" "$keychain"
+  security list-keychains -d user -s "$keychain" "${original[@]}"
+  security set-keychain-settings -lut 3600 "$keychain"
   security unlock-keychain -p "$password" "$keychain"
   security import "$work/signing.p12" -k "$keychain" -P "${MACOS_SIGN_PASSWORD:?}" -T /usr/bin/codesign
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
   identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2}')
   [[ $identity =~ ^[A-F0-9]{40}$ ]] || { echo "Expected one Developer ID identity" >&2; exit 1; }
-  sign=(--sign "$identity" --keychain "$keychain" --timestamp)
+  security find-identity -v -p codesigning | grep -F "$identity" >/dev/null || {
+    echo "Imported Developer ID is missing from the user search list" >&2
+    exit 1
+  }
+  sign=(--sign "$identity" --timestamp)
 fi
 for item in "$bin/sensei" "$app"; do
   codesign --force "${sign[@]}" --options runtime --entitlements macos/sensei.entitlements "$item"
