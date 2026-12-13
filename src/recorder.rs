@@ -105,10 +105,43 @@ pub fn record(args: RecordArgs) -> Result<()> {
     })
 }
 
+// All entry points, including foreground CLI and TUI sessions, share this
+// guard. The OS releases it if the process exits during capture.
+fn capture_lock(catalog: &std::path::Path) -> Result<std::fs::File> {
+    let mut path = catalog.as_os_str().to_owned();
+    path.push(".capture.lock");
+    if let Some(parent) = catalog.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = std::fs::File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    match fs4::FileExt::try_lock(&file) {
+        Ok(()) => Ok(file),
+        Err(fs4::TryLockError::WouldBlock) => anyhow::bail!("Another Sensei recording is active"),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[test]
+fn capture_lock_is_released_and_catalog_scoped() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = dir.path().join("a.db");
+    let first = capture_lock(&catalog).unwrap();
+    assert!(capture_lock(&catalog).is_err());
+    assert!(capture_lock(&dir.path().join("b.db")).is_ok());
+    drop(first);
+    assert!(capture_lock(&catalog).is_ok());
+}
+
 pub fn run(mut args: RecordArgs, stop: Arc<AtomicBool>, emit: impl FnMut(Event)) -> Result<()> {
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
+    let _lock = capture_lock(&Catalog::default_path()?)?;
     if args.idle_timeout.is_none() {
         args.idle_timeout = Some(configured_idle_timeout(&config_path()?)?);
     }

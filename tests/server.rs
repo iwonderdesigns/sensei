@@ -58,3 +58,51 @@ fn server_lifecycle_is_scoped_to_the_catalog() {
     assert!(run("status").contains("stopped"));
     run("stop");
 }
+
+#[test]
+fn desktop_bridge_limits_operations_and_probes_without_startup() {
+    use std::{io::Write, process::Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    let cli = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sensei"));
+        cmd.env("SENSEI_CATALOG", dir.path().join("test.db"))
+            .arg("server");
+        cmd
+    };
+    let bridge = |path: &str| {
+        let mut child = cli()
+            .arg("desktop")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        write!(
+            child.stdin.take().unwrap(),
+            "{}",
+            serde_json::json!({"path":path,"body":{}})
+        )
+        .unwrap();
+        let output = child.wait_with_output().unwrap();
+        output
+            .status
+            .success()
+            .then(|| serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap())
+    };
+    assert_eq!(bridge("/v1/recordings/status").unwrap()["state"], "idle");
+    assert!(
+        String::from_utf8(cli().arg("status").output().unwrap().stdout)
+            .unwrap()
+            .contains("stopped")
+    );
+    let notes = bridge("/v1/notes/destinations");
+    let blocked = bridge("/v1/server/stop");
+    let status = bridge("/v1/recordings/status");
+    let invalid = bridge("/v1/recordings/start");
+    let stopped = cli().arg("stop").output().unwrap();
+    assert!(stopped.status.success());
+    assert_eq!(notes.unwrap()["ids"], serde_json::json!([]));
+    assert!(blocked.is_none());
+    assert!(invalid.is_none());
+    assert_eq!(status.unwrap()["state"], "idle");
+}

@@ -1,5 +1,5 @@
 //! HTTP/1 framing is independent of the local stream implementation.
-use super::{Server, transport};
+use super::{Server, desktop, recordings::Recording, transport};
 use crate::{
     catalog::{Catalog, knowledge},
     memory,
@@ -39,6 +39,7 @@ impl Model {
 }
 
 struct Backend {
+    recording: Arc<Mutex<Recording>>,
     memory: Mutex<memory::MemoryStore>,
     index: Mutex<Catalog>,
     snapshot: Mutex<Catalog>,
@@ -50,11 +51,21 @@ struct Backend {
 impl Backend {
     fn dispatch(&self, path: &str, body: Value) -> Result<Value> {
         match path {
-            "/v1/status" => Ok(json!({"pid":std::process::id()})),
-            "/v1/server/stop" => {
-                self.stop.store(true, Ordering::Release);
-                Ok(Value::Null)
+            "/v1/status" => Ok(
+                json!({"pid":std::process::id(),"notes":true,"recording":cfg!(target_os="macos")}),
+            ),
+            "/v1/server/stop" => self.recording.lock().unwrap().shutdown(&self.stop),
+            "/v1/notes/destinations" => {
+                Ok(desktop::destinations(&crate::notes::config::Config::open()?))
             }
+            "/v1/notes" => {
+                desktop::create(body).map_err(|_| anyhow::anyhow!("Note creation failed"))
+            }
+            "/v1/recordings/start" => {
+                Recording::start(self.recording.clone(), self.stop.clone(), body)
+            }
+            "/v1/recordings/status" => Ok(self.recording.lock().unwrap().status()),
+            "/v1/recordings/stop" => self.recording.lock().unwrap().stop(&body),
             "/v1/index/status" | "/v1/index/queue" | "/v1/index/command" => {
                 let command = if path.ends_with("/status") {
                     knowledge::Command::Status
@@ -86,7 +97,10 @@ impl Backend {
 
     async fn respond(self: Arc<Self>, req: Request<Incoming>) -> Result<Value> {
         let path = req.uri().path().to_owned();
-        let read = matches!(path.as_str(), "/v1/status" | "/v1/index/status");
+        let read = matches!(
+            path.as_str(),
+            "/v1/status" | "/v1/index/status" | "/v1/notes/destinations" | "/v1/recordings/status"
+        );
         ensure!(
             req.method() == if read { "GET" } else { "POST" },
             "Invalid method"
@@ -111,6 +125,7 @@ pub(super) async fn serve(server: &Server, stop: Arc<AtomicBool>) -> Result<()> 
     let model = Model(Arc::new(Mutex::new(memory::local_embedder())));
     let (pending, requests) = std::sync::mpsc::channel();
     let backend = Arc::new(Backend {
+        recording: Default::default(),
         pending,
         memory: Mutex::new(memory::MemoryStore::new(
             Catalog::open_default()?,
@@ -158,6 +173,10 @@ pub(super) async fn serve(server: &Server, stop: Arc<AtomicBool>) -> Result<()> 
     };
     stop.store(true, Ordering::Release);
     drop(listener);
+    backend.recording.lock().unwrap().interrupt();
+    while backend.recording.lock().unwrap().active() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     scheduler.await?;
     let _ = tokio::time::timeout(Duration::from_secs(10), async {
         while tasks.join_next().await.is_some() {}
@@ -202,7 +221,7 @@ pub(super) async fn call(server: &Server, path: &str, body: Value) -> Result<Val
     tokio::spawn(async move {
         let _ = connection.await;
     });
-    let read = path.ends_with("/status");
+    let read = path.ends_with("/status") || path == "/v1/notes/destinations";
     let req = Request::builder()
         .uri(path)
         .method(if read { "GET" } else { "POST" })

@@ -5,6 +5,6 @@
     <key>CFBundleName</key><string>sensei</string>
     <key>CFBundleVersion</key><string>0.1.0</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
-    <key>NSMicrophoneUsageDescription</key><string>sensei records your microphone only when you run the record command with mic or both sources.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Sensei uses your microphone when you start a recording that includes microphone input.</string>
     <key>NSScreenCaptureUsageDescription</key><string>sensei uses macOS capture APIs to record system audio locally. It does not save screen images or video.</string>
 </dict></plist>

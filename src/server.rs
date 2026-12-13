@@ -1,5 +1,7 @@
 //! Local background services, scoped to one catalog.
+mod desktop;
 mod http;
+mod recordings;
 mod transport;
 use crate::catalog::{Catalog, knowledge};
 use anyhow::{Context, Result, ensure};
@@ -27,6 +29,13 @@ pub enum Command {
     Stop,
     /// Stop any running server and start a new one in the background
     Restart,
+    /// Check the server-owned recording, or request that it stop
+    Recording {
+        #[arg(long)]
+        stop: bool,
+    },
+    #[command(hide = true)]
+    Desktop,
 }
 
 struct Server {
@@ -43,6 +52,24 @@ impl Command {
             _ => None,
         };
         match self {
+            Self::Recording { stop } => {
+                if server.idle()? {
+                    println!("No server recording");
+                    return Ok(());
+                }
+                let rt = runtime()?;
+                let mut status =
+                    rt.block_on(http::call(&server, "/v1/recordings/status", Value::Null))?;
+                if stop && status["id"].is_string() {
+                    status = rt.block_on(http::call(
+                        &server,
+                        "/v1/recordings/stop",
+                        serde_json::json!({"id":status["id"]}),
+                    ))?;
+                }
+                println!("{status}");
+            }
+            Self::Desktop => desktop::run()?,
             Self::Run => server.serve()?,
             Self::Status => {
                 if server.idle()? {

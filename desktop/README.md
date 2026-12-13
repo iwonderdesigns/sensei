@@ -1,0 +1,51 @@
+# Sensei companion for macOS
+
+Build with Rust 1.92 or later on macOS 15 or later. The desktop package has its own lockfile and toolchain minimum so the terminal package keeps its existing Rust baseline. Run from the repository root.
+
+```sh
+scripts/build-desktop.sh
+open target/debug/Sensei.app
+```
+
+The app appears in the menu bar as a ring with a dot. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and run `target/debug/sensei server restart` first. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
+
+| Action | Shortcut |
+| --- | --- |
+| Quick Note | ⌘⌥N |
+| Add Memory | ⌘⌥M |
+| Start or stop microphone and system recording | ⌘⌥R |
+| Save | ⌘ Return |
+| Hide and keep the draft | Esc |
+
+Notes accept Markdown. Leave the title blank to use the first nonempty line. Memories default to global scope. Enter a project name to narrow the scope. Each editor keeps its own draft in memory until saved, discarded or quit. If a save is unconfirmed, check the destination before retrying.
+
+The menu remains available when a shortcut conflicts. To change shortcuts, launch the executable with environment variables. For example, after quitting the companion, run
+
+```sh
+SENSEI_HOTKEY_NOTE=Cmd+Shift+N SENSEI_HOTKEY_MEMORY=Cmd+Shift+M \
+SENSEI_HOTKEY_RECORD=Cmd+Shift+R target/debug/Sensei.app/Contents/MacOS/sensei-desktop
+```
+
+## Recording
+
+The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
+
+```sh
+target/debug/sensei server recording
+target/debug/sensei server recording --stop
+```
+
+The CLI and TUI still manage their own foreground recordings. A per-catalog lock prevents overlapping captures across the three clients. Stop foreground recordings in the client that started them.
+
+## Development
+
+The companion sends JSON through standard input to the bundled CLI, which uses Sensei's existing private local HTTP transport. Capture text stays out of process arguments. Only a fixed set of operations is accepted. Status checks do not start the server. Writes are never automatically retried.
+
+```sh
+cargo test --locked
+cargo test --locked --manifest-path desktop/Cargo.toml
+```
+
+The build script signs locally with an ad hoc signature by default. Set `SENSEI_SIGN_IDENTITY` for a stable signing identity and `PROFILE=release` for optimized builds. The script does not notarize or install the app. To start at login, add the built app in System Settings → General → Login Items.
+
+Windows and Linux builds are experimental. Place the CLI beside the desktop executable. Recording controls are macOS-only. Linux uses the StatusNotifierItem tray backend and requires X11 for global shortcuts.
