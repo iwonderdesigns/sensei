@@ -9,12 +9,13 @@ use ratatui::{
 };
 use std::time::{Duration, Instant};
 pub(super) fn open() -> Result<Box<dyn Feature>> {
-    with_catalog(Catalog::open_default()?)
+    with_backend(None)
 }
-fn with_catalog(db: Catalog) -> Result<Box<dyn Feature>> {
+fn with_backend(db: Option<Catalog>) -> Result<Box<dyn Feature>> {
+    let state = request(&db, Command::Status)?;
     Ok(Box::new(Settings {
-        rows: rows(&db)?,
-        minutes: interval(&db)?,
+        rows: state.rows,
+        minutes: state.minutes,
         db,
         selected: 0,
         last: Instant::now(),
@@ -27,8 +28,14 @@ fn with_catalog(db: Catalog) -> Result<Box<dyn Feature>> {
         nav: [Rect::default(); 2],
     }))
 }
+fn request(db: &Option<Catalog>, command: Command) -> Result<State> {
+    if let Some(db) = db {
+        return command.execute(db, &mut crate::memory::local_embedder(), None);
+    }
+    crate::server::index(command, true)
+}
 struct Settings {
-    db: Catalog,
+    db: Option<Catalog>,
     rows: Vec<Row>,
     minutes: i64,
     selected: usize,
@@ -58,7 +65,8 @@ impl Settings {
         };
     }
     fn refresh(&mut self) -> Result<()> {
-        let next = rows(&self.db)?;
+        let state = request(&self.db, Command::Status)?;
+        let next = state.rows;
         self.selected = self
             .rows
             .get(self.selected)
@@ -68,33 +76,55 @@ impl Settings {
             })
             .unwrap_or(next.len());
         self.rows = next;
-        self.minutes = interval(&self.db)?;
+        self.minutes = state.minutes;
         self.last = Instant::now();
         Ok(())
     }
     fn apply(&mut self, k: char) -> Result<()> {
-        if k == ' ' {
-            if let Some(r) = self.rows.get(self.selected) {
-                toggle(&self.db, r)?;
+        let row = self.rows.get(self.selected);
+        let command = if k == ' ' {
+            if let Some(r) = row {
+                let target = Target {
+                    source: r.kind.clone(),
+                    connection: Some(r.conn.clone()),
+                };
+                if r.id == 0 {
+                    Command::Enable(target)
+                } else {
+                    Command::Disable(target)
+                }
             } else {
-                configure(
-                    &self.db,
-                    match self.minutes {
-                        0 => 5,
-                        5 => 15,
-                        15 => 30,
-                        30 => 60,
-                        _ => 0,
-                    },
-                )?;
-            }
-        } else {
-            for (i, r) in self.rows.iter().enumerate() {
-                if r.id != 0 && (k.is_uppercase() || i == self.selected) {
-                    queue(&self.db, r.id, k.eq_ignore_ascii_case(&'r'))?;
+                let minutes = match self.minutes {
+                    0 => 5,
+                    5 => 15,
+                    15 => 30,
+                    30 => 60,
+                    _ => 0,
+                };
+                Command::Configure {
+                    manual: minutes == 0,
+                    interval: Some(format!("{minutes}m")),
                 }
             }
-        }
+        } else {
+            let filter = if k.is_uppercase() {
+                Filter::default()
+            } else {
+                let Some(r) = row.filter(|r| r.id != 0) else {
+                    return Ok(());
+                };
+                Filter {
+                    source: Some(r.kind.clone()),
+                    connection: Some(r.conn.clone()),
+                }
+            };
+            if k.eq_ignore_ascii_case(&'r') {
+                Command::Rebuild(filter)
+            } else {
+                Command::Sync(filter)
+            }
+        };
+        request(&self.db, command)?;
         self.refresh()
     }
     fn action(&mut self, k: char) {
@@ -126,10 +156,13 @@ impl Feature for Settings {
         if self.agents.is_none()
             && self.dialog.is_none()
             && self.last.elapsed() > Duration::from_secs(2)
-            && self.refresh().is_err()
         {
             self.last = Instant::now();
-            self.notice = "Unable to refresh settings".into();
+            if self.db.is_none() && !crate::server::running().unwrap_or(false) {
+                self.notice = "Server stopped. A memory action will start it.".into();
+            } else if self.refresh().is_err() {
+                self.notice = "Unable to refresh settings".into();
+            }
         }
         Ok(())
     }
@@ -365,7 +398,7 @@ mod tests {
     fn settings_toggle_confirm_and_resize() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("test.db");
-        let mut tab = with_catalog(Catalog::open_for_tests(&path)?)?;
+        let mut tab = with_backend(Some(Catalog::open_for_tests(&path)?))?;
         for width in [32, 80, 84, 120] {
             let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(width, 18))?;
             terminal.draw(|f| tab.draw(f, f.area()))?;

@@ -64,6 +64,77 @@ fn stdio_server_lists_memory_tools_without_loading_a_model() {
     let invalid = receive();
     assert_eq!(invalid["result"]["isError"], true);
     assert!(!dir.path().join("models").exists());
+    assert!(!dir.path().join("sensei.db.server.lock").exists());
     drop(input);
     assert!(server.wait().unwrap().success());
+}
+
+#[test]
+fn concurrent_adapters_share_a_server_with_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = dir.path().join("sensei.db");
+    let cli = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sensei"));
+        cmd.env("SENSEI_CATALOG", &catalog).args(args);
+        cmd
+    };
+    struct Stop(Command);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            let _ = self.0.output();
+        }
+    }
+    let _cleanup = Stop(cli(&["server", "stop"]));
+    let barrier = std::sync::Barrier::new(2);
+    let client = || {
+        let mut adapter = cli(&["mcp"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = adapter.stdin.take().unwrap();
+        let mut lines = BufReader::new(adapter.stdout.take().unwrap()).lines();
+        let mut send = |v: Value| writeln!(input, "{v}").unwrap();
+        send(
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
+        );
+        lines.next().unwrap().unwrap();
+        send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        barrier.wait();
+        // A missing revision exercises the database without downloading a model.
+        send(
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_delete","arguments":{"id":1,"revision":1}}}),
+        );
+        let reply = lines.next().unwrap().unwrap();
+        assert!(reply.contains("changed or deleted"), "{reply}");
+        drop(input);
+        assert!(adapter.wait().unwrap().success());
+        let status = cli(&["server", "status"]).output().unwrap();
+        assert!(status.status.success());
+        String::from_utf8(status.stdout).unwrap()
+    };
+    let pid = std::thread::scope(|scope| {
+        let a = scope.spawn(client);
+        let b = scope.spawn(client);
+        let first = a.join().unwrap();
+        assert_eq!(first, b.join().unwrap());
+        first
+    });
+    assert!(pid.contains("running"));
+    assert!(
+        cli(&["memory", "index", "configure", "--interval", "30m"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let info = cli(&["memory", "index", "status"]).output().unwrap();
+    assert!(
+        String::from_utf8(info.stdout)
+            .unwrap()
+            .contains("30 minutes")
+    );
+    assert_eq!(
+        cli(&["server", "status"]).output().unwrap().stdout,
+        pid.as_bytes()
+    );
 }

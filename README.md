@@ -135,9 +135,44 @@ and explicit memories.
 
 Press **s** to sync or **r** to rebuild the selected source. Uppercase
 **S** and **R** apply to all enabled sources. The interval row cycles through
-5, 15 (default), 30 and 60 minutes and manual mode. While the TUI or MCP
-server runs, a worker processes queued changes and checks for external edits
-when due. Manual mode still processes changes queued by Sensei.
+5, 15 (default), 30 and 60 minutes and manual mode. The schedule covers
+notes and transcripts. Manual mode still processes changes queued by Sensei.
+
+**Vaults require an explicit sync.** After enabling a vault, select it and
+press **s**, or run `sensei memory index sync secrets --connection personal`
+with your connection name. Syncing or rebuilding all sources also includes
+enabled vaults and can prompt for 1Password authorization. Scheduled scans,
+automatic retries and server startup never list vault items.
+
+### Sensei server
+
+One local server per catalog shares a lazily loaded embedding model between
+memory tools and indexing. Each agent still launches its own `sensei mcp`
+stdio adapter. Listing tools leaves the server alone. A memory tool call or
+opening Memory settings starts the server if needed. It keeps running after
+clients exit. Stopping it pauses scheduled indexing until the next start.
+
+The memory index CLI uses the server when available and works directly
+against the catalog when offline. Recording, notes and secrets commands
+continue to run locally.
+
+The internal `/v1` API uses HTTP over a private Unix socket on macOS and
+Linux, or a local named pipe on Windows. No TCP port is opened. The API
+includes server status and shutdown, memory CRUD and search, knowledge
+search, and index status, configuration and sync.
+
+| Command | Behavior |
+| --- | --- |
+| `sensei server run` | Run in the foreground until Ctrl+C or a stop request. |
+| `sensei server status` | Show whether the server is running and its process ID. |
+| `sensei server stop` | Ask the server to stop after the current source finishes. |
+| `sensei server restart` | Stop the current server, if any, and launch a background server. |
+
+Stop and restart wait up to 30 seconds for shutdown. If a sync takes longer,
+the stop request remains pending. Check status before restarting.
+
+### Index commands
+
 External changes may be missing or stale until the next successful sync.
 Use the CLI for an immediate sync without leaving a server running.
 

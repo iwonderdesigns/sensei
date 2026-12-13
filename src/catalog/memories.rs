@@ -4,13 +4,13 @@ use chrono::Utc;
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
-#[derive(Serialize, schemars::JsonSchema)]
+#[derive(serde::Deserialize, Serialize, schemars::JsonSchema)]
 pub(crate) struct MemoryVersion {
     pub id: i64,
     pub revision: i64,
 }
 
-#[derive(Serialize, schemars::JsonSchema)]
+#[derive(serde::Deserialize, Serialize, schemars::JsonSchema)]
 pub(crate) struct MemoryHit {
     pub id: i64,
     pub revision: i64,

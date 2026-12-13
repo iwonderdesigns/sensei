@@ -19,6 +19,9 @@ fastembed = { version = "7.8.2", default-features = false, features = ["bert-tex
 fs4 = "1"
 gethostname = "1"
 hound = "3.5"
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 pulldown-cmark = { version = "0.13", default-features = false }
 ring = "0.17"
 rmcp = { version = "3.13", default-features = false, features = ["macros", "server", "transport-io"] }
@@ -58,9 +61,11 @@ required-features = ["screenshots"]
 
 [target.'cfg(unix)'.dependencies]
 flate2 = "1"
+libc = "0.2"
 tar = { version = "0.4", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_System_Pipes"] }
 keyring = { version = "3.6", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1,16 +1,13 @@
 use super::Catalog;
-use crate::{mcp, notes, secrets};
+use crate::{memory, notes, secrets};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{HashMap, HashSet},
-    time::Duration,
-};
+use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, clap::Subcommand)]
+#[derive(Serialize, Deserialize, Debug, clap::Subcommand)]
 pub enum Command {
     /// Show source state and indexed counts
     Status,
@@ -30,19 +27,19 @@ pub enum Command {
         manual: bool,
     },
 }
-#[derive(Debug, clap::Args)]
+#[derive(Serialize, Deserialize, Debug, clap::Args)]
 pub struct Target {
     pub source: String,
     #[arg(long)]
     pub connection: Option<String>,
 }
-#[derive(Debug, clap::Args, Default)]
+#[derive(Serialize, Deserialize, Debug, clap::Args, Default)]
 pub struct Filter {
     pub source: Option<String>,
     #[arg(long)]
     pub connection: Option<String>,
 }
-#[derive(Clone, Default)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Row {
     pub kind: String,
     pub conn: String,
@@ -73,7 +70,7 @@ pub fn configure(c: &Catalog, m: i64) -> Result<()> {
 }
 pub fn rows(c: &Catalog) -> Result<Vec<Row>> {
     let mut s=c.0.prepare("WITH targets(kind,conn) AS (SELECT 'transcripts','' UNION ALL SELECT kind,id FROM config_connections WHERE kind IN ('notes','secrets'))
-SELECT kind,conn,coalesce(j.id,0),CASE WHEN j.id IS NULL THEN 'Disabled' WHEN lease>unixepoch() THEN 'Indexing' WHEN failures>0 THEN 'Needs attention' WHEN due=0 THEN 'Pending' ELSE 'Ready' END,count(distinct s.id),count(k.pos),coalesce(synced,0)
+SELECT kind,conn,coalesce(j.id,0),CASE WHEN j.id IS NULL THEN 'Disabled' WHEN lease>unixepoch() THEN 'Indexing' WHEN failures>0 THEN 'Needs attention' WHEN due=0 AND j.kind='secrets' THEN 'Sync manually' WHEN due=0 THEN 'Pending' ELSE 'Ready' END,count(distinct s.id),count(k.pos),coalesce(synced,0)
 FROM targets LEFT JOIN knowledge_jobs j USING(kind,conn) LEFT JOIN knowledge_sources s ON s.job=j.id LEFT JOIN knowledge_chunks k ON k.source=s.id GROUP BY kind,conn ORDER BY kind='transcripts' DESC,kind,conn")?;
     Ok(s.query_map([], |r| {
         Ok(Row {
@@ -108,31 +105,57 @@ pub fn queue(c: &Catalog, id: i64, rebuild: bool) -> Result<()> {
     t.commit()?;
     Ok(())
 }
+#[derive(Serialize, Deserialize)]
+pub(crate) struct State {
+    pub minutes: i64,
+    pub rows: Vec<Row>,
+}
+
 impl Command {
     pub fn run(self) -> Result<()> {
-        let c = Catalog::open_default()?;
-        match self {
-            Self::Status => {
-                println!("Sync interval {} minutes (0 means manual)", interval(&c)?);
-                for r in rows(&c)? {
-                    println!(
-                        "{}  {}  {} items  {} passages  last sync {}",
-                        r.label(),
-                        r.state,
-                        r.items,
-                        r.chunks,
-                        if r.synced == 0 {
-                            "never".into()
-                        } else {
-                            chrono::DateTime::from_timestamp(r.synced, 0)
-                                .context("Invalid sync time")?
-                                .to_rfc3339()
-                        }
-                    );
-                }
+        let show = matches!(self, Self::Status);
+        let state = if crate::server::running()? {
+            crate::server::index(self, false)?
+        } else {
+            self.execute(
+                &Catalog::open_default()?,
+                &mut memory::local_embedder(),
+                None,
+            )?
+        };
+        if show {
+            println!("Sync interval {} minutes (0 means manual)", state.minutes);
+            for r in state.rows {
+                println!(
+                    "{}  {}  {} items  {} passages  last sync {}",
+                    r.label(),
+                    r.state,
+                    r.items,
+                    r.chunks,
+                    if r.synced == 0 {
+                        "never".into()
+                    } else {
+                        chrono::DateTime::from_timestamp(r.synced, 0)
+                            .context("Invalid sync time")?
+                            .to_rfc3339()
+                    }
+                );
             }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn execute(
+        self,
+        c: &Catalog,
+        embed: &mut memory::Embed,
+        pending: Option<&std::sync::mpsc::Sender<Row>>,
+    ) -> Result<State> {
+        match self {
+            Self::Status => (),
             Self::Configure { manual, interval } => configure(
-                &c,
+                c,
                 if manual {
                     0
                 } else {
@@ -143,26 +166,30 @@ impl Command {
                 },
             )?,
             Self::Enable(ref a) | Self::Disable(ref a) => {
-                let r = rows(&c)?
+                let r = rows(c)?
                     .into_iter()
                     .find(|r| r.kind == a.source && r.conn == a.connection.as_deref().unwrap_or(""))
                     .context("Unknown source or missing --connection")?;
                 if (r.id == 0) == matches!(self, Self::Enable(_)) {
-                    toggle(&c, &r)?;
+                    toggle(c, &r)?;
                 }
             }
             Self::Sync(ref f) | Self::Rebuild(ref f) => {
-                let mut embed = mcp::local_embedder();
                 let mut ok = true;
                 let mut found = false;
-                for r in rows(&c)?.into_iter().filter(|r| {
+                for r in rows(c)?.into_iter().filter(|r| {
                     r.id != 0
                         && f.source.as_ref().is_none_or(|s| s == &r.kind)
                         && f.connection.as_ref().is_none_or(|s| s == &r.conn)
                 }) {
                     found = true;
-                    queue(&c, r.id, matches!(self, Self::Rebuild(_)))?;
-                    ok &= work(&c, &r, &mut embed).is_ok();
+                    queue(c, r.id, matches!(self, Self::Rebuild(_)))?;
+                    if let Some(tx) = pending {
+                        tx.send(r)
+                            .map_err(|_| anyhow::anyhow!("Server shutting down"))?;
+                    } else {
+                        ok &= work(c, &r, embed).is_ok();
+                    }
                 }
                 ensure!(found, "No matching enabled sources");
                 ensure!(
@@ -171,7 +198,10 @@ impl Command {
                 );
             }
         }
-        Ok(())
+        Ok(State {
+            minutes: interval(c)?,
+            rows: rows(c)?,
+        })
     }
 }
 pub(crate) fn changed(key: &str, value: &str, item: Option<&str>) {
@@ -197,27 +227,24 @@ fn invalidate(key: &str, value: &str, item: Option<&str>) -> Result<()> {
     t.commit()?;
     Ok(())
 }
-pub fn start() {
-    std::thread::spawn(|| {
-        let mut embed = mcp::local_embedder();
-        let Ok(c) = Catalog::open_default() else {
-            return;
-        };
-        if interval(&c).is_ok_and(|m| m > 0) {
-            let _=c.0.execute("UPDATE knowledge_jobs SET due=0 WHERE lease<=unixepoch() AND failures=0 AND synced<unixepoch()-60",[]);
+pub(crate) fn sync_due(
+    c: &Catalog,
+    embed: &mut memory::Embed,
+    stopping: impl Fn() -> bool,
+) -> Result<()> {
+    // Listing vault metadata may request interactive authorization.
+    for r in rows(c)?.iter().filter(|r| r.id != 0 && r.kind != "secrets") {
+        if stopping() {
+            break;
         }
-        loop {
-            if let Ok(list) = rows(&c) {
-                for r in list.iter().filter(|r| r.id != 0) {
-                    let _ = work(&c, r, &mut embed);
-                }
-            }
-            std::thread::sleep(Duration::from_secs(3));
-        }
-    });
+        // Each failed source records its own retry time.
+        let _ = work(c, r, embed);
+    }
+    Ok(())
 }
-fn work(c: &Catalog, r: &Row, embed: &mut mcp::Embed) -> Result<()> {
-    let model = format!("{}:chunks1", mcp::MODEL_ID);
+
+pub(crate) fn work(c: &Catalog, r: &Row, embed: &mut memory::Embed) -> Result<()> {
+    let model = format!("{}:chunks1", memory::MODEL_ID);
     // A lease recovers interrupted scans. A generation change fences out
     // stale work after explicit refreshes, deletes and concurrent writes.
     let generation: Option<i64> =
@@ -323,7 +350,7 @@ fn input(title: &str, p: &Part) -> String {
     format!("{}\n{}", title, p.body)
 }
 fn hash(text: &str) -> Vec<u8> {
-    Sha256::digest(format!("{}:chunks1:{text}", mcp::MODEL_ID)).to_vec()
+    Sha256::digest(format!("{}:chunks1:{text}", memory::MODEL_ID)).to_vec()
 }
 // Only listing metadata crosses into the indexing code.
 pub(crate) fn vault_metadata(
@@ -341,7 +368,7 @@ pub(crate) fn vault_metadata(
         })
         .collect())
 }
-fn sync(c: &Catalog, r: &Row, g: i64, embed: &mut mcp::Embed) -> Result<()> {
+fn sync(c: &Catalog, r: &Row, g: i64, embed: &mut memory::Embed) -> Result<()> {
     let mut seen = HashSet::new();
     let mut unchanged = HashSet::new();
     let mut put = |id: String, stamp: String, title: String, passages: Vec<Part>| -> Result<()> {
@@ -353,7 +380,7 @@ fn sync(c: &Catalog, r: &Row, g: i64, embed: &mut mcp::Embed) -> Result<()> {
             let digest = hash(&text);
             let vector = match old.remove(&digest) {
                 Some(v) => v,
-                None => mcp::normalize(embed(&text)?)?
+                None => memory::normalize(embed(&text)?)?
                     .iter()
                     .flat_map(|x| x.to_le_bytes())
                     .collect(),
@@ -422,7 +449,7 @@ fn sync(c: &Catalog, r: &Row, g: i64, embed: &mut mcp::Embed) -> Result<()> {
                     && c.0.query_row(
                         "SELECT EXISTS(SELECT 1 FROM knowledge_sources s JOIN knowledge_jobs j
                      ON s.job=j.id WHERE job=? AND item=? AND stamp=? AND model=?)",
-                        params![r.id, a.id, stamp, format!("{}:chunks1", mcp::MODEL_ID)],
+                        params![r.id, a.id, stamp, format!("{}:chunks1", memory::MODEL_ID)],
                         |v| v.get::<_, bool>(0),
                     )?
                 {
@@ -478,19 +505,19 @@ fn sync(c: &Catalog, r: &Row, g: i64, embed: &mut mcp::Embed) -> Result<()> {
     t.commit()?;
     Ok(())
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct Query {
     pub query: String,
     sources: Option<Vec<String>>,
     connection: Option<String>,
     limit: Option<usize>,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct Results {
     matches: Vec<Hit>,
     partial: bool,
 }
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 struct Hit {
     source: String,
     connection: String,
@@ -520,7 +547,7 @@ pub fn search(c: &Catalog, q: Query, v: Vec<f32>) -> Result<Results> {
             }
         }
         let mut st=c.0.prepare("SELECT item,pos,title,body,start,end,digest,vector,generation FROM knowledge_chunks k JOIN knowledge_sources s ON s.id=k.source JOIN knowledge_jobs j ON j.id=s.job WHERE job=? AND model=?")?;
-        let mut rows = st.query(params![r.id, format!("{}:chunks1", mcp::MODEL_ID)])?;
+        let mut rows = st.query(params![r.id, format!("{}:chunks1", memory::MODEL_ID)])?;
         while let Some(a) = rows.next()? {
             let bytes: Vec<u8> = a.get(7)?;
             if bytes.len() != 4 * v.len() {
@@ -623,6 +650,29 @@ mod tests {
         assert_eq!(note_parts("").len(), 1);
     }
     #[test]
+    fn scheduled_sync_leaves_vaults_for_explicit_requests() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let c = Catalog::open_for_tests(&tmp.path().join("db"))?;
+        c.0.execute("INSERT INTO config_connections(kind,id,provider,is_default) VALUES('secrets','test','fake',1)",[])?;
+        for row in rows(&c)? {
+            toggle(&c, &row)?;
+        }
+        let mut embed: memory::Embed = Box::new(|_| panic!("No content to embed"));
+        sync_due(&c, &mut embed, || false)?;
+        let list = rows(&c)?;
+        assert_eq!(list[0].state, "Ready");
+        assert_eq!(list[1].state, "Sync manually");
+        let (tx, rx) = std::sync::mpsc::channel();
+        Command::Sync(Filter {
+            source: Some("secrets".into()),
+            connection: None,
+        })
+        .execute(&c, &mut embed, Some(&tx))?;
+        assert_eq!(rx.try_recv()?.id, list[1].id);
+        Ok(())
+    }
+
+    #[test]
     fn lifecycle() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let mut c = Catalog::open_for_tests(&tmp.path().join("db"))?;
@@ -637,7 +687,7 @@ mod tests {
             text: s.into(),
         };
         c.save_transcript(1, &[segment("hello")])?;
-        let mut embed: mcp::Embed = Box::new(|_| Ok(vec![1.]));
+        let mut embed: memory::Embed = Box::new(|_| Ok(vec![1.]));
         work(&c, &r, &mut embed)?;
         let find = |c: &Catalog| {
             search(
@@ -653,7 +703,7 @@ mod tests {
         };
         assert_eq!(find(&c)?.matches[0].start_seconds, Some(1.));
         queue(&c, r.id, false)?;
-        let mut fail: mcp::Embed = Box::new(|_| panic!("unchanged"));
+        let mut fail: memory::Embed = Box::new(|_| panic!("unchanged"));
         work(&c, &r, &mut fail)?;
         c.save_transcript(1, &[segment("updated")])?;
         assert!(find(&c)?.matches.is_empty());

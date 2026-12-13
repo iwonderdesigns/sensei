@@ -202,7 +202,6 @@ fn run_on(
         .context("Cannot install shutdown handler")?;
     // Declared before the terminal guard so the screen is restored before
     // features wait for their workers.
-    crate::catalog::knowledge::start();
     let mut workspace = Workspace::new(vec![
         feature::deferred("Recording", || Ok(Box::new(RecordingTab::new()?))),
         Box::new(SecretsTab::new(secrets)),

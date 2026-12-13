@@ -1,28 +1,24 @@
-use crate::catalog::{Catalog, MemoryHit, MemoryVersion};
-use anyhow::{Context, Result, ensure};
-use candle_core::{DType, Device};
-use fastembed::BertTextEmbedding;
+//! Stdio adapter for the shared local API.
+#[cfg(test)]
+use crate::catalog::Catalog;
+use crate::{catalog::MemoryVersion, memory::*};
+use anyhow::Result;
+#[cfg(test)]
+use anyhow::ensure;
 use rmcp::{
     Json, ServerHandler, ServiceExt,
     handler::server::wrapper::Parameters,
     model::{Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router,
 };
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+#[cfg(test)]
 use std::sync::Arc;
+#[cfg(test)]
 use tokio::sync::Mutex;
 
-const MODEL_REPO: &str = "BAAI/bge-small-en-v1.5";
-pub(crate) const MODEL_ID: &str = "BAAI/bge-small-en-v1.5:candle-cls-v1";
-const QUERY_PREFIX: &str = "Represent this sentence for searching relevant passages: ";
-const MAX_TEXT_BYTES: usize = 1_000;
-const MAX_SCOPE_BYTES: usize = 128;
-const MAX_LIMIT: usize = 20;
-
 pub fn run() -> Result<()> {
-    crate::catalog::knowledge::start();
-    let server = MemoryServer::new(Catalog::open_default()?, local_embedder());
+    let server = MemoryServer::default();
     tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -34,70 +30,18 @@ pub fn run() -> Result<()> {
         })
 }
 
-#[derive(Deserialize, JsonSchema)]
-struct AddRequest {
-    /// A short, self-contained fact, preference, or decision (up to 1000 UTF-8 bytes).
-    text: String,
-    /// Project name. Omit to make this memory global.
-    scope: Option<String>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct SearchRequest {
-    /// A natural-language query (up to 1000 UTF-8 bytes).
-    query: String,
-    /// Include memories for this project alongside global ones. Omit for global only.
-    scope: Option<String>,
-    /// Number of results to return, from 1 to 20. Defaults to 5.
-    limit: Option<usize>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct UpdateRequest {
-    /// ID returned by add or search.
-    id: i64,
-    /// Last observed revision; a stale revision fails without changing the memory.
-    revision: i64,
-    /// Replacement text (up to 1000 UTF-8 bytes).
-    text: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct DeleteRequest {
-    /// ID of the memory to delete.
-    id: i64,
-    /// Last observed revision; a stale revision fails without deleting the memory.
-    revision: i64,
-}
-
-#[derive(Serialize, JsonSchema)]
-struct SearchResult {
-    matches: Vec<MemoryHit>,
-}
-
-#[derive(Serialize, JsonSchema)]
-struct DeleteResult {
-    id: i64,
-    deleted: bool,
-}
-
-pub(crate) type Embed = Box<dyn FnMut(&str) -> Result<Vec<f32>> + Send>;
-
-struct MemoryStore {
-    catalog: Catalog,
-    embed: Embed,
-}
-
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct MemoryServer {
-    store: Arc<Mutex<MemoryStore>>,
+    #[cfg(test)]
+    store: Option<Arc<Mutex<MemoryStore>>>,
 }
 
 #[tool_router]
 impl MemoryServer {
+    #[cfg(test)]
     fn new(catalog: Catalog, embed: Embed) -> Self {
         Self {
-            store: Arc::new(Mutex::new(MemoryStore { catalog, embed })),
+            store: Some(Arc::new(Mutex::new(MemoryStore::new(catalog, embed)))),
         }
     }
 
@@ -108,13 +52,8 @@ impl MemoryServer {
         &self,
         Parameters(request): Parameters<AddRequest>,
     ) -> std::result::Result<Json<MemoryVersion>, String> {
-        self.with_store(move |store| {
-            let text = validate(&request.text, "Memory text", MAX_TEXT_BYTES)?;
-            let scope = validate_scope(request.scope.as_deref())?;
-            let embedding = store.embedding(text)?;
-            store.catalog.add_memory(text, scope, MODEL_ID, &embedding)
-        })
-        .await
+        validate(&request.text, "Memory text", MAX_TEXT_BYTES).map_err(|e| e.to_string())?;
+        self.call("/v1/memory/add", request).await
     }
 
     #[tool(
@@ -125,12 +64,7 @@ impl MemoryServer {
         &self,
         Parameters(r): Parameters<crate::catalog::knowledge::Query>,
     ) -> std::result::Result<Json<crate::catalog::knowledge::Results>, String> {
-        self.with_store(move |store| {
-            let q = validate(&r.query, "Query", MAX_TEXT_BYTES)?;
-            let v = store.embedding(&format!("{QUERY_PREFIX}{q}"))?;
-            crate::catalog::knowledge::search(&store.catalog, r, v)
-        })
-        .await
+        self.call("/v1/knowledge/search", r).await
     }
     #[tool(
         description = "Proactively search saved facts, preferences, prior work and project decisions when relevant, even without an explicit memory request. Search before asking for information the user may have already provided. Check ranked matches for relevance.",
@@ -140,21 +74,7 @@ impl MemoryServer {
         &self,
         Parameters(request): Parameters<SearchRequest>,
     ) -> std::result::Result<Json<SearchResult>, String> {
-        self.with_store(move |store| {
-            let query = validate(&request.query, "Query", MAX_TEXT_BYTES)?;
-            let scope = validate_scope(request.scope.as_deref())?;
-            let limit = request.limit.unwrap_or(5);
-            ensure!(
-                (1..=MAX_LIMIT).contains(&limit),
-                "Limit must be 1 to {MAX_LIMIT}"
-            );
-            let embedding = store.embedding(&format!("{QUERY_PREFIX}{query}"))?;
-            let matches = store
-                .catalog
-                .search_memories(scope, MODEL_ID, &embedding, limit)?;
-            Ok(SearchResult { matches })
-        })
-        .await
+        self.call("/v1/memory/search", request).await
     }
 
     #[tool(description = "Replace a memory's text using its ID and last observed revision.")]
@@ -162,15 +82,7 @@ impl MemoryServer {
         &self,
         Parameters(request): Parameters<UpdateRequest>,
     ) -> std::result::Result<Json<MemoryVersion>, String> {
-        self.with_store(move |store| {
-            validate_version(request.id, request.revision)?;
-            let text = validate(&request.text, "Memory text", MAX_TEXT_BYTES)?;
-            let embedding = store.embedding(text)?;
-            store
-                .catalog
-                .update_memory(request.id, request.revision, text, MODEL_ID, &embedding)
-        })
-        .await
+        self.call("/v1/memory/update", request).await
     }
 
     #[tool(description = "Delete a memory using its ID and last observed revision.")]
@@ -178,27 +90,28 @@ impl MemoryServer {
         &self,
         Parameters(request): Parameters<DeleteRequest>,
     ) -> std::result::Result<Json<DeleteResult>, String> {
-        self.with_store(move |store| {
-            validate_version(request.id, request.revision)?;
-            store.catalog.delete_memory(request.id, request.revision)?;
-            Ok(DeleteResult {
-                id: request.id,
-                deleted: true,
-            })
-        })
-        .await
+        self.call("/v1/memory/delete", request).await
     }
 
-    async fn with_store<T: Send + 'static>(
+    async fn call<T: serde::de::DeserializeOwned>(
         &self,
-        operation: impl FnOnce(&mut MemoryStore) -> Result<T> + Send + 'static,
+        path: &'static str,
+        request: impl Serialize,
     ) -> std::result::Result<Json<T>, String> {
-        let mut store = self.store.clone().lock_owned().await;
-        tokio::task::spawn_blocking(move || operation(&mut store))
+        let body = serde_json::to_value(request).map_err(|e| e.to_string())?;
+        #[cfg(test)]
+        if let Some(store) = &self.store {
+            return store
+                .lock()
+                .await
+                .dispatch(path, body)
+                .and_then(|v| Ok(Json(serde_json::from_value(v)?)))
+                .map_err(|e| e.to_string());
+        }
+        crate::server::request(path, body)
             .await
-            .map_err(|_| "Memory operation could not complete".to_string())?
             .map(Json)
-            .map_err(|error| error.to_string())
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -209,97 +122,6 @@ impl ServerHandler for MemoryServer {
             .with_server_info(Implementation::new("sensei", crate::cli::VERSION))
             .with_instructions(crate::cli::memory::GUIDANCE)
     }
-}
-
-impl MemoryStore {
-    fn embedding(&mut self, text: &str) -> Result<Vec<f32>> {
-        normalize((self.embed)(text)?)
-    }
-}
-pub(crate) fn normalize(mut embedding: Vec<f32>) -> Result<Vec<f32>> {
-    let norm = embedding
-        .iter()
-        .map(|value| f64::from(*value).powi(2))
-        .sum::<f64>()
-        .sqrt();
-    ensure!(
-        norm.is_finite() && norm > 0.0,
-        "Model produced an invalid embedding"
-    );
-    for value in &mut embedding {
-        *value = (f64::from(*value) / norm) as f32;
-    }
-    Ok(embedding)
-}
-
-// FastEmbed 7 enables terminal progress unconditionally in BERT::from_hf.
-// Populate its cache first so the loader never downloads over Ratatui.
-fn prepare_model() -> Result<()> {
-    let dir = std::env::var("HF_HOME").unwrap_or_else(|_| fastembed::get_cache_dir());
-    let cache = hf_hub::Cache::new(dir.into());
-    let files = ["config.json", "model.safetensors", "tokenizer.json"];
-    let cached = cache.model(MODEL_REPO.into());
-    if files.iter().all(|file| cached.get(file).is_some()) {
-        return Ok(());
-    }
-    let mut builder = hf_hub::api::sync::ApiBuilder::from_cache(cache).with_progress(false);
-    if let Ok(endpoint) = std::env::var("HF_ENDPOINT")
-        && !endpoint.trim_end_matches('/').is_empty()
-    {
-        builder = builder.with_endpoint(endpoint.trim_end_matches('/').into());
-    }
-    if let Ok(token) = std::env::var("HF_TOKEN")
-        && !token.trim().is_empty()
-    {
-        builder = builder.with_token(Some(token.trim().into()));
-    }
-    let repo = builder.build()?.model(MODEL_REPO.into());
-    for file in files {
-        repo.get(file)
-            .map_err(|_| anyhow::anyhow!("Could not download {file} for the local memory model"))?;
-    }
-    Ok(())
-}
-
-pub(crate) fn local_embedder() -> Embed {
-    let mut model = None;
-    Box::new(move |text| {
-        if model.is_none() {
-            prepare_model()?;
-            model = Some(
-                BertTextEmbedding::from_hf(MODEL_REPO, &Device::Cpu, DType::F32, 512)
-                    .context("Could not load the local memory model; first use requires access to Hugging Face")?,
-            );
-        }
-        model
-            .as_ref()
-            .expect("model initialized")
-            .embed(&[text])
-            .context("Could not generate a local memory embedding")?
-            .pop()
-            .context("Model returned no embedding")
-    })
-}
-
-fn validate<'a>(value: &'a str, name: &str, max_bytes: usize) -> Result<&'a str> {
-    let value = value.trim();
-    ensure!(!value.is_empty(), "{name} must not be blank");
-    ensure!(
-        value.len() <= max_bytes,
-        "{name} must be at most {max_bytes} UTF-8 bytes"
-    );
-    Ok(value)
-}
-
-fn validate_scope(scope: Option<&str>) -> Result<Option<&str>> {
-    scope
-        .map(|scope| validate(scope, "Project scope", MAX_SCOPE_BYTES))
-        .transpose()
-}
-
-fn validate_version(id: i64, revision: i64) -> Result<()> {
-    ensure!(id > 0 && revision > 0, "ID and revision must be positive");
-    Ok(())
 }
 
 #[cfg(test)]

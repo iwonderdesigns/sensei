@@ -36,6 +36,11 @@ pub enum Command {
     Notes(notes::NotesArgs),
     /// Serve the local memory store to an MCP client over stdio
     Mcp,
+    /// Manage the local Sensei background server
+    Server {
+        #[command(subcommand)]
+        command: crate::server::Command,
+    },
     /// Configure agent memory instructions
     Memory {
         #[command(subcommand)]
