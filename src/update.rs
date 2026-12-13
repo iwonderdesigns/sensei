@@ -34,11 +34,25 @@ struct Asset {
     digest: Option<String>,
 }
 
-pub fn run(check_only: bool) -> Result<()> {
+#[cfg(target_os = "macos")]
+mod desktop;
+
+pub fn install_gui() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let agent = release_agent();
+        let release = latest_release(&agent)?.context("No stable release found")?;
+        desktop::install(&agent, &release)
+    }
+    #[cfg(not(target_os = "macos"))]
+    bail!("The downloadable Sensei companion currently requires macOS 15 or later")
+}
+
+fn release_agent() -> ureq::Agent {
     // Use the TLS provider supported by our Zig and MinGW release builds.
     #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
-    let agent = ureq::Agent::config_builder()
+    ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
         .https_only(true)
         .user_agent("sensei")
@@ -48,16 +62,17 @@ pub fn run(check_only: bool) -> Result<()> {
                 .build(),
         )
         .build()
-        .new_agent();
+        .new_agent()
+}
 
+fn latest_release(agent: &ureq::Agent) -> Result<Option<Release>> {
     let mut response = match agent
         .get(LATEST_RELEASE)
         .header("Accept", "application/vnd.github+json")
         .call()
     {
         Err(ureq::Error::StatusCode(404)) => {
-            println!("No stable Sensei release found on GitHub.");
-            return Ok(());
+            return Ok(None);
         }
         response => response.context("could not check GitHub for the latest Sensei release")?,
     };
@@ -70,6 +85,15 @@ pub fn run(check_only: bool) -> Result<()> {
     )
     .context("could not read the latest Sensei release from GitHub")?;
 
+    Ok(Some(release))
+}
+
+pub fn run(check_only: bool) -> Result<()> {
+    let agent = release_agent();
+    let Some(release) = latest_release(&agent)? else {
+        println!("No stable Sensei release found on GitHub.");
+        return Ok(());
+    };
     let latest =
         stable_version(&release.tag_name).context("GitHub returned an invalid release version")?;
     let Some(installed) = stable_version(VERSION) else {
@@ -114,6 +138,8 @@ pub fn run(check_only: bool) -> Result<()> {
             println!("Updating Sensei with Cargo...");
             install_with_cargo(&root, &release.tag_name)?;
         }
+        #[cfg(target_os = "macos")]
+        Installation::Bundle => desktop::update_bundle(&agent, &release, &executable)?,
         Installation::Standalone => {
             install_archive(&agent, &release, &latest, &executable)?;
         }
@@ -129,8 +155,13 @@ fn stable_version(version: &str) -> Option<Version> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Installation {
-    Homebrew { brew: PathBuf, kind: &'static str },
+    Homebrew {
+        brew: PathBuf,
+        kind: &'static str,
+    },
     Cargo(PathBuf),
+    #[cfg(target_os = "macos")]
+    Bundle,
     Standalone,
 }
 
@@ -145,6 +176,24 @@ struct CargoInstall {
 }
 
 fn detect_installation(executable: &Path) -> Result<Installation> {
+    #[cfg(target_os = "macos")]
+    if executable.ends_with("Contents/MacOS/sensei") {
+        for prefix in ["/opt/homebrew", "/usr/local"] {
+            let bin = Path::new(prefix).join("bin");
+            if bin
+                .join("sensei")
+                .canonicalize()
+                .is_ok_and(|p| p == executable)
+                && bin.join("brew").is_file()
+            {
+                return Ok(Installation::Homebrew {
+                    brew: bin.join("brew"),
+                    kind: "--cask",
+                });
+            }
+        }
+        return Ok(Installation::Bundle);
+    }
     // Homebrew links its public bin directory to a caskroom or cellar keg.
     for package in executable
         .ancestors()
@@ -289,25 +338,8 @@ fn install_with_cargo(root: &Path, tag: &str) -> Result<()> {
     Ok(())
 }
 
-fn install_archive(
-    agent: &ureq::Agent,
-    release: &Release,
-    version: &Version,
-    executable: &Path,
-) -> Result<()> {
-    let platform = match (env::consts::OS, env::consts::ARCH) {
-        ("macos", "aarch64") => "darwin_arm64.tar.gz",
-        ("macos", "x86_64") => "darwin_amd64.tar.gz",
-        ("linux", "aarch64") => "linux_arm64.tar.gz",
-        ("linux", "x86_64") => "linux_amd64.tar.gz",
-        ("windows", "x86_64") => "windows_amd64.zip",
-        _ => bail!(
-            "no standalone Sensei release for {} {}",
-            env::consts::OS,
-            env::consts::ARCH
-        ),
-    };
-    let name = format!("sensei_{version}_{platform}");
+fn download(agent: &ureq::Agent, release: &Release, name: &str) -> Result<Vec<u8>> {
+    stable_version(&release.tag_name).context("Invalid release tag")?;
     let asset = release
         .assets
         .iter()
@@ -323,18 +355,6 @@ fn install_archive(
         .as_deref()
         .and_then(|digest| digest.strip_prefix("sha256:"))
         .with_context(|| format!("GitHub did not publish a SHA-256 digest for {name}"))?;
-
-    let directory = executable
-        .parent()
-        .context("Sensei executable has no parent folder")?;
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(directory.join(".sensei-update.lock"))
-        .with_context(|| format!("could not create an update lock in {}", directory.display()))?;
-    FileExt::try_lock(&lock).context("could not acquire the Sensei update lock")?;
 
     println!("Downloading {name}...");
     let url = format!(
@@ -364,6 +384,41 @@ fn install_archive(
         "SHA-256 verification failed for {name}"
     );
 
+    Ok(archive)
+}
+
+fn install_archive(
+    agent: &ureq::Agent,
+    release: &Release,
+    version: &Version,
+    executable: &Path,
+) -> Result<()> {
+    let platform = match (env::consts::OS, env::consts::ARCH) {
+        ("macos", "aarch64") => "darwin_arm64.tar.gz",
+        ("macos", "x86_64") => "darwin_amd64.tar.gz",
+        ("linux", "aarch64") => "linux_arm64.tar.gz",
+        ("linux", "x86_64") => "linux_amd64.tar.gz",
+        ("windows", "x86_64") => "windows_amd64.zip",
+        _ => bail!(
+            "no standalone Sensei release for {} {}",
+            env::consts::OS,
+            env::consts::ARCH
+        ),
+    };
+    let name = format!("sensei_{version}_{platform}");
+    let directory = executable
+        .parent()
+        .context("Sensei executable has no parent folder")?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join(".sensei-update.lock"))
+        .with_context(|| format!("could not create an update lock in {}", directory.display()))?;
+    FileExt::try_lock(&lock).context("could not acquire the Sensei update lock")?;
+
+    let archive = download(agent, release, &name)?;
     let mut replacement = NamedTempFile::new_in(directory)?;
     extract_executable(&archive, replacement.as_file_mut())
         .context("could not extract the Sensei executable")?;

@@ -1,5 +1,18 @@
 # Sensei companion for macOS
 
+## Install
+
+On macOS 15 or later, the Homebrew cask installs both the app and the CLI
+starting with the first release containing a universal ZIP. Use
+`brew install --cask kshehadeh/tap/sensei`, then `sensei tray`.
+
+With a standalone CLI newer than v0.10.0, run `sensei gui install` to install
+or update the signed app in `~/Applications`. Run `sensei gui` to open it.
+You can also unzip the universal app download from GitHub Releases in Finder.
+Quit the existing app before switching versions.
+
+## Build from source
+
 Build with Rust 1.92 or later on macOS 15 or later. The desktop package has its own lockfile and toolchain minimum so the terminal package keeps its existing Rust baseline. Run from the repository root.
 
 ```sh
@@ -10,7 +23,7 @@ Use `task desktop:build` to build the release app, `task desktop:run` to build a
 
 With the updated CLI on your PATH, run `sensei tray` or `sensei gui` from any directory. On macOS the CLI finds Sensei.app beside the executable, in ~/Applications or in /Applications.
 
-The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and run `target/debug/sensei server restart` first. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
+The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 
 | Action | Shortcut |
 | --- | --- |

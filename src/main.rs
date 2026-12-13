@@ -10,7 +10,10 @@ fn main() -> std::process::ExitCode {
     configure_model_cache();
     let result = match cli.command {
         None | Some(Command::Tui) => sensei::tui::run(),
-        Some(Command::Tray) => launch_tray(),
+        Some(Command::Tray { command: None }) => launch_tray(),
+        Some(Command::Tray {
+            command: Some(sensei::cli::TrayCommand::Install),
+        }) => sensei::update::install_gui(),
         Some(Command::Devices) => sensei::backend::devices().map(|devices| {
             println!("System playback: use --source system");
             println!("Microphones (use an ID with --input-device):");
@@ -93,7 +96,7 @@ fn launch_tray() -> anyhow::Result<()> {
     };
     ensure!(
         desktop.is_file(),
-        "Sensei companion not found. Install it alongside the CLI or build it on macOS with scripts/build-desktop.sh"
+        "Sensei companion not found. On macOS run `sensei gui install`, or install sensei-desktop alongside the CLI."
     );
     let mut command = Command::new(desktop);
     #[cfg(unix)]

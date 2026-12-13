@@ -19,6 +19,30 @@ Sensei is a Rust CLI and full-screen terminal workspace with an optional [macOS 
 Recording works on macOS only. Secrets and notes work on macOS and Linux, and are
 built but less tested on Windows.
 
+## Install on macOS
+
+For releases with a universal app ZIP, the Homebrew cask installs both
+`Sensei.app` and a link to the CLI inside it. The menu bar companion only
+starts when you open it.
+
+```sh
+brew install --cask kshehadeh/tap/sensei
+sensei tray
+```
+
+Prefer just the CLI? Use the standalone archive for your architecture.
+To add the companion later, use a CLI newer than v0.10.0 and run
+
+```sh
+sensei gui install
+sensei gui
+```
+
+The installer checks the latest stable GitHub release, verifies the ZIP
+digest and app signature, and installs into `~/Applications/Sensei.app`.
+Run it again to update that copy. It leaves your standalone CLI in place.
+For a Homebrew installation, use `sensei update` to upgrade both together.
+
 ## Requirements
 
 To record:
@@ -781,18 +805,21 @@ Live capture also needs manual permission and hardware checks:
 
 ## CI and releases
 
-For pushes to `main` and pull requests, GitHub Actions checks formatting,
-runs Clippy and tests, and validates the GoReleaser configuration on macOS,
-Linux, and Windows. Each OS caches Cargo dependencies separately. Only pushes
-to `main` save caches. A separate macOS snapshot job handles all optimized
-builds, packaging five unsigned release targets with GoReleaser.
+Pull requests and pushes to `main` run formatting, Clippy, and tests on
+macOS, Linux, and Windows. Linux also checks the GoReleaser configuration.
+Ordinary builds skip the optimized release targets.
 
-A release waits for CI to pass on the tagged commit. For the fastest release,
-push the tag right after pushing `main`. If the tag exists when the snapshot
-build starts, CI embeds that version and shares the unsigned binaries for two
-days. The release uses only the matching tag and commit from the verified
-`main` run. A late tag or expired artifact triggers a fresh build. Both paths
-sign and notarize the macOS binaries before packaging and publishing.
+When the Mac check sees a release tag on the checked commit, it reuses that
+runner to compile five CLI targets and two Mac companion targets. CI caches
+compiled dependencies and retains the seven executables for two days.
+The release waits for a successful main run and uses its matching artifact.
+A late tag or expired artifact runs the same build once in the release job.
+
+The app combines both Mac architectures of each executable with `lipo`.
+The release signs the nested CLI and the app, notarizes and staples the app,
+and includes its ZIP in the same release and checksum file as the standalone
+archives. The Homebrew job reads the published ZIP digest and links the CLI
+from the app. A failed cask update can be retried independently.
 
 After fixing or rerunning CI, rerun the release from its Actions page.
 
@@ -800,7 +827,8 @@ Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 
 | Platform | Architectures | Archive |
 | --- | --- | --- |
-| macOS 15+ | Apple Silicon, Intel | `.tar.gz` |
+| macOS 15+ | Universal (Apple Silicon and Intel) | `Sensei_<version>_universal.zip` (app + CLI) |
+| macOS 15+ | Apple Silicon, Intel | `.tar.gz` (CLI only) |
 | Linux | x86-64, ARM64 | `.tar.gz` |
 | Windows | x86-64 | `.zip` |
 

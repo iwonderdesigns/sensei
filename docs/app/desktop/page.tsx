@@ -12,9 +12,20 @@ export default function Desktop() {
       <figure className="capture">
         <img src="/quick-note.png" width="540" height="312" alt="Quick Note with the Notion destination selected, an optional title and a Markdown editor" />
       </figure>
-      <h2>Build and launch</h2>
+      <h2>Install on macOS</h2>
       <p>
-        The companion is an optional source build. On macOS 15 or later, install
+        Starting with the first release that includes a universal Mac ZIP, the Homebrew cask
+        installs the companion and links its bundled CLI. Launch the menu bar app when you need it.
+      </p>
+      <Term lines={["brew install --cask kshehadeh/tap/sensei", "sensei tray"]} />
+      <p>
+        Already using a standalone CLI newer than v0.10.0? Add the app to <code>~/Applications</code> without
+        replacing the CLI. Repeat the install command to update the app.
+      </p>
+      <Term lines={["sensei gui install", "sensei gui"]} />
+      <h2>Build from source</h2>
+      <p>
+        On macOS 15 or later, install
         Rust 1.92 or later and Xcode Command Line Tools, then run these commands
         from the root of the <a href={REPO}>Sensei repository</a>.
       </p>
@@ -43,9 +54,9 @@ export default function Desktop() {
         Choose <strong>Record System Audio Only</strong> to capture playback without a microphone.
         Check <a href="/recording">recording permissions</a> if capture fails.
         Quitting the companion leaves the recording running. Reopen the app or
-        use the bundled CLI to check its status and stop it.
+        use the CLI to check its status and stop it.
       </p>
-      <Term lines={["./target/debug/sensei server recording", "./target/debug/sensei server recording --stop"]} />
+      <Term lines={["sensei server recording", "sensei server recording --stop"]} />
     </Shell>
   );
 }

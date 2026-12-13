@@ -80,6 +80,8 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: 'target/Sensei_{{ .Version }}_universal.zip'
 
 changelog:
   sort: asc
@@ -89,20 +91,5 @@ release:
     owner: kshehadeh
     name: sensei
   name_template: '{{ .Tag }}'
-
-homebrew_casks:
-  - name: sensei
-    ids: [macos]
-    binaries: [sensei]
-    homepage: https://github.com/kshehadeh/sensei
-    description: Record macOS audio and use files and text stored in 1Password from the terminal
-    directory: Casks
-    commit_msg_template: 'sensei {{ .Tag }}'
-    skip_upload: auto
-    repository:
-      owner: kshehadeh
-      name: homebrew-tap
-      branch: main
-      git:
-        url: git@github.com:kshehadeh/homebrew-tap.git
-        private_key: '{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}'
+  extra_files:
+    - glob: 'target/Sensei_{{ .Version }}_universal.zip'

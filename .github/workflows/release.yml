@@ -23,7 +23,7 @@ jobs:
       run: ${{ steps.ci.outputs.run }}
       artifact: ${{ steps.ci.outputs.artifact }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 115
     permissions:
       contents: read
       actions: read
@@ -77,14 +77,7 @@ jobs:
       actions: read
     # ScreenCaptureKit's Swift bridge needs Apple's SDK and Swift toolchain.
     runs-on: macos-latest
-    timeout-minutes: 90
-    env:
-      MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
-      MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
-      MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
-      MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-      MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
-      HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+    timeout-minutes: 150
     steps:
       - name: Check out full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +85,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Require signing and tap secrets
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
           missing=()
           for name in MACOS_SIGN_P12 MACOS_SIGN_PASSWORD MACOS_NOTARY_KEY MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER_ID HOMEBREW_TAP_DEPLOY_KEY; do
@@ -114,7 +114,41 @@ jobs:
         run: echo "SENSEI_PREBUILT_DIR=$RUNNER_TEMP/unsigned" >> "$GITHUB_ENV"
       - name: Set up release builds
         uses: ./.github/actions/release-toolchain
+      # A late tag or expired artifact still needs only one compilation pass.
+      - name: Build missing candidate
+        if: needs.verify.outputs.artifact == ''
+        run: |
+          bash scripts/build-candidate.sh "$GITHUB_REF_NAME"
+          echo "SENSEI_PREBUILT_DIR=$PWD/target" >> "$GITHUB_ENV"
+      - name: Sign and notarize the universal desktop app
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: bash scripts/package-desktop.sh "$GITHUB_REF_NAME"
       - name: Publish signed and notarized release
         run: goreleaser release --clean --timeout=75m
         env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  cask:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the cask publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the Homebrew cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: bash scripts/publish-cask.sh "$GITHUB_REF_NAME"

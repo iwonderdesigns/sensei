@@ -16,4 +16,6 @@ if [[ $SENSEI_VERSION != "$GITHUB_REF_NAME" ]]; then
 fi
 path="$target/release/$binary"
 mkdir -p "target/$target/release"
-install -m 755 "$SENSEI_PREBUILT_DIR/$path" "target/$path"
+if [[ ! "$SENSEI_PREBUILT_DIR/$path" -ef "target/$path" ]]; then
+  install -m 755 "$SENSEI_PREBUILT_DIR/$path" "target/$path"
+fi

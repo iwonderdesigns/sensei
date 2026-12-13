@@ -23,12 +23,21 @@ pub struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum TrayCommand {
+    /// Install or update the signed Mac companion in ~/Applications
+    Install,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum Command {
     /// Open the full-screen Sensei workspace
     Tui,
     /// Launch the optional desktop companion in the menu bar or system tray
     #[command(visible_alias = "gui")]
-    Tray,
+    Tray {
+        #[command(subcommand)]
+        command: Option<TrayCommand>,
+    },
     /// Record system playback, microphone input, or both to a WAV file
     Record(RecordArgs),
     /// List available microphone IDs and the default input
@@ -209,7 +218,15 @@ mod tests {
         for name in ["tray", "gui"] {
             assert!(matches!(
                 Cli::try_parse_from(["sensei", name]).unwrap().command,
-                Some(Command::Tray)
+                Some(Command::Tray { command: None })
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["sensei", name, "install"])
+                    .unwrap()
+                    .command,
+                Some(Command::Tray {
+                    command: Some(TrayCommand::Install)
+                })
             ));
         }
         assert!(matches!(

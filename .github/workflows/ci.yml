@@ -23,7 +23,7 @@ jobs:
     name: Rust checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # A cold Windows run builds native dependencies for lint and tests.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 30 }}
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +33,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Rust
         id: rust
         run: |
@@ -56,6 +57,7 @@ jobs:
         if: runner.os == 'macOS'
         run: xcodebuild -version
       - name: Install GoReleaser
+        if: runner.os == 'Linux'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
@@ -71,9 +73,16 @@ jobs:
           key: ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', '.cargo/config.toml') }}
           restore-keys: |
             ci-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
-      # The snapshot job owns all optimized builds.
+      - name: Check desktop formatting and packaging scripts
+        if: runner.os == 'macOS'
+        run: |
+          cargo fmt --manifest-path desktop/Cargo.toml -- --check
+          for script in scripts/{build-candidate,package-desktop,publish-cask}.sh; do bash -n "$script"; done
       - name: Validate
-        run: task fmt:check lint test release:check
+        run: task fmt:check lint test
+      - name: Validate release configuration
+        if: runner.os == 'Linux'
+        run: task release:check
       - name: Keep only dependencies in the cache
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         run: cargo clean --locked --package sensei
@@ -86,61 +95,50 @@ jobs:
             target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
-  # Exercise the actual release build paths on every CI run.
-  snapshot:
-    name: Cross-platform release snapshot
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - name: Check out full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up release builds
-        id: toolchain
-        uses: ./.github/actions/release-toolchain
-      # The release script usually pushes a tag while the toolchain installs.
-      # A later tag still works, but requires a fresh release build.
-      - name: Look for a release tag on this commit
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        id: candidate
+      # Reuse this Mac after validation. Untagged pushes and PRs never
+      # compile optimized binaries or acquire a dedicated snapshot runner.
+      - name: Look for a release tag on the checked commit
+        if: runner.os == 'macOS' && github.event_name == 'push'
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" |
             jq -r --arg sha "$GITHUB_SHA" '.[] | select(.commit.sha == $sha) | .name' |
             awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/ && !found {print; found=1}')
-          if [[ -n $tag ]]; then
-            echo "tag=$tag" >> "$GITHUB_OUTPUT"
-            echo "SENSEI_CANDIDATE=${tag#v}" >> "$GITHUB_ENV"
-          fi
-      - name: Build unsigned release archives
-        run: goreleaser release --snapshot --clean --skip=publish --timeout=45m
-      - name: Verify the embedded release version
-        if: steps.candidate.outputs.tag != ''
-        run: |
-          binary=target/aarch64-apple-darwin/release/sensei
-          [[ $("$binary" --version) == "sensei v$SENSEI_CANDIDATE" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Set up release builds
+        if: steps.tag.outputs.tag != ''
+        id: toolchain
+        uses: ./.github/actions/release-toolchain
+      - name: Compile CLI and desktop binaries once
+        if: steps.tag.outputs.tag != ''
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: bash scripts/build-candidate.sh "$TAG"
       - name: Share versioned binaries with the release job
-        if: steps.candidate.outputs.tag != ''
+        if: steps.tag.outputs.tag != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: unsigned-${{ github.sha }}-${{ steps.candidate.outputs.tag }}
+          name: unsigned-${{ github.sha }}-${{ steps.tag.outputs.tag }}
           retention-days: 2
           if-no-files-found: error
           overwrite: true
           path: |
             target/aarch64-apple-darwin/release/sensei
             target/x86_64-apple-darwin/release/sensei
+            target/aarch64-apple-darwin/release/sensei-desktop
+            target/x86_64-apple-darwin/release/sensei-desktop
             target/aarch64-unknown-linux-gnu/release/sensei
             target/x86_64-unknown-linux-gnu/release/sensei
             target/x86_64-pc-windows-gnu/release/sensei.exe
       - name: Save compiled dependencies for releases
-        if: github.ref == 'refs/heads/main' && steps.toolchain.outputs.cache-hit != 'true'
+        if: steps.tag.outputs.tag != '' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
-            target
+            target/*/release
+            target/release
           key: ${{ steps.toolchain.outputs.cache-key }}
