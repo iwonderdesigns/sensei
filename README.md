@@ -257,10 +257,15 @@ Start a fresh agent session to load the instructions. The MCP server also
 encourages agents to search before asking for known details and when prior
 work or preferences matter. The agent decides when to search.
 
-By default the installed instructions require explicit requests for changes.
-Use `sensei memory setup --auto-save` to authorize the agent to save durable,
-explicitly stated preferences and decisions. Run setup without that flag to
-restore the default. These are agent instructions. The MCP server does not
+By default, agents can save durable preferences, recurring workflows and
+project decisions without a separate request. For example, repeated corrections
+to PR summaries can reveal a preferred format. Agents should update an existing
+memory when you clearly revise it, skip sensitive details and one-off requests,
+and delete only when asked.
+
+Use `sensei memory setup --no-auto-save` to require explicit requests for all
+changes. Run setup without that flag to restore proactive saving. The older
+`--auto-save` flag still works. These are agent instructions. The MCP server does not
 enforce the save policy or register itself with the client.
 
 ## Recording

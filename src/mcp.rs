@@ -46,7 +46,7 @@ impl MemoryServer {
     }
 
     #[tool(
-        description = "Save an explicit memory for later recall. Omit scope for a global memory."
+        description = "Save a durable fact, preference or decision for later recall. Omit scope for a global memory."
     )]
     async fn memory_add(
         &self,
@@ -120,7 +120,7 @@ impl ServerHandler for MemoryServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("sensei", crate::cli::VERSION))
-            .with_instructions(crate::cli::memory::GUIDANCE)
+            .with_instructions(crate::cli::memory::guidance(true))
     }
 }
 

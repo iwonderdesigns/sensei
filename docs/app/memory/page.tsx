@@ -95,14 +95,15 @@ export default function MemoryPage() {
 
       <h2>Control what gets saved</h2>
       <p>
-        By default, the installed instructions ask agents to wait for an explicit request
-        before saving, changing, or deleting memories. To let an agent save durable preferences
-        and decisions you explicitly state, enable auto-save for that agent.
+        By default, agents can remember durable preferences, recurring workflows and
+        project decisions without a separate request. Clear corrections and repeated
+        choices can guide saves and updates. Agents should skip sensitive details and
+        one-off requests, and delete memories only when asked.
       </p>
       <Term lines={[
-        { c: "Allow Codex to save stated preferences and decisions" },
-        "sensei memory setup --agent codex --auto-save",
-        { c: "Restore explicit requests only" },
+        { c: "Require explicit requests for all memory changes" },
+        "sensei memory setup --agent codex --no-auto-save",
+        { c: "Restore proactive saving and updates" },
         "sensei memory setup --agent codex",
       ]} />
       <p>
