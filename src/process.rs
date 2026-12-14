@@ -77,7 +77,29 @@ pub fn run(
     if control.is_cancelled() {
         return Err(Cancelled.into());
     }
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    // Providers can bypass redirected streams by opening /dev/tty or the
+    // Windows console directly. Never let a prompt take over Sensei's UI.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe and runs only in the child.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
         .args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -181,6 +203,18 @@ mod tests {
 
     fn sh(script: &str, input: Option<Input>, cancel: &Control) -> Result<Output> {
         run(OsStr::new("sh"), &["-c", script], input, cancel)
+    }
+
+    #[test]
+    fn provider_cannot_open_the_controlling_terminal() {
+        let output = sh(
+            "if (exec 3<>/dev/tty) 2>/dev/null; then exit 1; fi; echo detached",
+            None,
+            &Control::default(),
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert_eq!(&*output.stdout, b"detached\n");
     }
 
     #[test]

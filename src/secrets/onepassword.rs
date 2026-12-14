@@ -87,6 +87,9 @@ impl Runner for Op {
 
 /// Drop the `[ERROR] date time` prefix from each line of `op`'s errors.
 fn clean_message(stderr: &str) -> String {
+    if stderr.contains("No accounts configured for use with 1Password CLI") {
+        return "No 1Password account configured. Enable “Integrate with 1Password CLI” in 1Password Settings > Developer, or run `op account add` in a separate terminal.".into();
+    }
     let clean = |line: &str| {
         let line = line.trim();
         let Some(rest) = line.strip_prefix("[ERROR]") else {
@@ -1015,6 +1018,16 @@ mod tests {
         ] {
             assert!(!is_private_link(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn missing_account_shows_setup_instead_of_the_interactive_prompt() {
+        let message = clean_message(
+            "No accounts configured for use with 1Password CLI.\n\n - Turn on the 1Password desktop app integration\nDo you want to add an account manually now? [Y/n]",
+        );
+        assert!(message.contains("Settings > Developer"));
+        assert!(message.contains("op account add"));
+        assert!(!message.contains("[Y/n]"));
     }
 
     #[test]

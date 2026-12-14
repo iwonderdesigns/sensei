@@ -564,6 +564,9 @@ sensei secrets pull api-token | pbcopy
 
 Run `sensei secrets` (or press Tab in the workspace) to browse the vault. Items
 load when you first open the tab, so recording never asks for access to it.
+If the CLI has no account, enable **Integrate with 1Password CLI** in
+1Password Settings > Developer or run `op account add` in another terminal.
+Press **r** in Secrets to retry.
 
 | Key | Action |
 | --- | --- |
