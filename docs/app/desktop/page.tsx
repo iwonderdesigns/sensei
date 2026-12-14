@@ -1,17 +1,34 @@
 import { Keys, REPO, Shell, Term } from "../components";
 
-export const metadata = { title: "Mac companion" };
+export const metadata = { title: "Desktop companion" };
 
 export default function Desktop() {
   return (
-    <Shell current="desktop" title="Mac companion">
+    <Shell current="desktop" title="Desktop companion">
       <p>
-        Click the Teacher icon in the menu bar or use a shortcut to capture a note,
+        Click the Teacher icon in the menu bar or system tray or use a shortcut to capture a note,
         save a memory, or start a recording without opening a terminal.
       </p>
       <figure className="capture">
         <img src="/quick-note.png" width="540" height="312" alt="Quick Note with the Notion destination selected, an optional title and a Markdown editor" />
       </figure>
+      <h2 id="linux">Install on Linux</h2>
+      <p>
+        Follow the <a href="/#install-linux">Linux installation guide</a> to install the bundle.
+        Open Sensei from the application menu or launch the tray companion from a terminal.
+      </p>
+      <Term lines={["sensei tray"]} />
+      <p>
+        If the icon is missing, check that your desktop supports StatusNotifierItem tray icons.
+        On X11, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> to start or stop recording.
+        On Wayland, use the tray menu.
+      </p>
+      <p>
+        Recording requires a running PulseAudio or PipeWire-Pulse session and the
+        <code> pactl</code> and <code>parec</code> commands. The desktop packages include
+        <code> pulseaudio-utils</code> as a dependency. For a user-local installation on
+        Ubuntu, Debian or Fedora, install it separately and restart the server and companion.
+      </p>
       <h2>Install on macOS</h2>
       <p>
         On Apple Silicon Macs, the Homebrew cask
@@ -23,7 +40,7 @@ export default function Desktop() {
         replacing the CLI. Repeat the install command to update the app.
       </p>
       <Term lines={["sensei gui install", "sensei gui"]} />
-      <h2>Build from source</h2>
+      <h2>Build from source on macOS</h2>
       <p>
         On macOS 15 or later, install
         Rust 1.92 or later and Xcode Command Line Tools, then run these commands
@@ -36,7 +53,7 @@ export default function Desktop() {
         install it in Applications with <code>task desktop:install</code>.
         Quit the companion before switching builds.
       </p>
-      <h2>Keyboard shortcuts</h2>
+      <h2>macOS keyboard shortcuts</h2>
       <Keys rows={[
         ["⌘⌥N", "Open Quick Note"],
         ["⌘⌥M", "Open Add Memory"],

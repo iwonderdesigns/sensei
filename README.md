@@ -48,6 +48,44 @@ For a one-time upgrade on Apple Silicon, update the standalone CLI first or
 download the new app ZIP from GitHub Releases and replace the app after quitting.
 Homebrew users can upgrade the cask as usual. v0.12.0 was the last Intel Mac release.
 
+## Install on Linux
+
+For x86-64 and ARM64 Linux with glibc, download the **sensei-bundle** DEB
+(Debian/Ubuntu) or RPM (Fedora) from [Releases](https://github.com/kshehadeh/sensei/releases)
+and open it in your software installer. Or run the installer from a terminal.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh | sh
+```
+
+The script verifies the release SHA-256 checksum and uses APT or DNF with
+sudo when available. Other systems get a user-local installation. Open
+**Sensei** from your application menu or run `sensei tray`. The companion
+needs a StatusNotifierItem tray host. Global shortcuts require X11.
+
+To choose a different installation, download the script and pass options.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh
+sh install.sh --cli-only         # CLI, terminal UI and server
+sh install.sh --user             # CLI and companion without sudo
+sh install.sh --user --cli-only  # CLI only without sudo
+```
+
+User installs place binaries in `~/.local/lib/sensei` and links in
+`~/.local/bin`. Add that directory to PATH. For recording, install
+`pulseaudio-utils` separately with user-local or CLI-only installs.
+
+- **Upgrade** by running the installer again with the same options.
+  User installs also support `sensei update`. Restart the server and companion.
+- **Uninstall** with `sh install.sh --uninstall` plus the same installation
+  options. This leaves the catalog, notes and recordings intact.
+- **Split packages** are an alternative to the bundle. Install the matching
+  `sensei-cli` and `sensei` files together with APT or DNF. Remove the bundle
+  before switching to split packages or CLI only.
+
+## Windows and manual Linux installs
+
 On Windows and Linux, [release archives](https://github.com/kshehadeh/sensei/releases)
 newer than v0.12.0 include the experimental desktop companion. Extract both
 executables into the same directory and run `sensei tray` from your PATH.
@@ -122,7 +160,9 @@ to compare versions without installing anything.
   Windows, Cargo starts after Sensei exits so it can replace the executable.
 - For standalone binaries, Sensei downloads the release archive for its
   platform, verifies its SHA-256 digest, and replaces the executable in place.
-  The installation folder must be writable.
+  The installation folder must be writable. Linux also updates the companion
+  when installed alongside the CLI. For system packages in `/usr/bin`, use
+  the Linux installer or download the latest package instead.
 
 Development builds with a Git commit or snapshot version show the latest
 release without replacing the local build.
@@ -875,7 +915,7 @@ Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 | --- | --- | --- |
 | macOS 15+ | Apple Silicon | `Sensei_<version>_darwin_arm64.zip` (app + CLI) |
 | macOS 15+ | Apple Silicon | `.tar.gz` (CLI only) |
-| Linux | x86-64, ARM64 | `.tar.gz` (CLI + companion) |
+| Linux | x86-64, ARM64 | DEB and RPM (bundle or split packages), `.tar.gz` (CLI + companion) |
 | Windows | x86-64 | `.zip` (CLI + companion) |
 
 Recording on Linux and Windows is experimental.

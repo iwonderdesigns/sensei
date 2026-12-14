@@ -2,7 +2,9 @@
 
 ## Install
 
-On Windows and Linux, extract both executables from a [release archive](https://github.com/kshehadeh/sensei/releases)
+On Linux, the [Linux installer](../README.md#install-on-linux) adds the companion to the application menu.
+
+For manual installs on Windows and Linux, extract both executables from a [release archive](https://github.com/kshehadeh/sensei/releases)
 newer than v0.12.0. Keep them together and run `.\sensei.exe tray` in PowerShell
 or `./sensei tray` on Linux. See [Windows and Linux](#windows-and-linux) for
 source builds and tray requirements.

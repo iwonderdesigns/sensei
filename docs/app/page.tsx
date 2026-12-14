@@ -10,7 +10,7 @@ export default function Home() {
             Work from the terminal or capture a thought from the Mac menu bar.</p>
           <div className="actions">
             <a href="#install">Install Sensei</a>
-            <a href="/desktop">Mac companion</a>
+            <a href="/desktop">Desktop companion</a>
           </div>
         </div>
         <img src="/sensei.svg" alt="" width="172" height="172" />
@@ -31,7 +31,7 @@ export default function Home() {
         </h3>
         <p>
           A library of WAVs, with names, metadata, and transcripts. Capture runs while you keep browsing.
-          macOS 15 or newer.
+          Recording supports macOS 15 or newer and is experimental on Linux and Windows.
         </p>
         <Shot
           src="/recording/library.png"
@@ -73,13 +73,48 @@ export default function Home() {
       <section id="install">
         <h2>Install</h2>
         <p>
-          Recording needs macOS 15 or newer. Secrets needs the{" "}
-          <a href="https://developer.1password.com/docs/cli/get-started/">1Password CLI</a> (<code>op</code>)
-          and works on macOS and Linux. Notes needs a Notion integration. Windows builds include secrets,
-          notes, and the recording library, and cannot capture audio.
+          Secrets requires the{" "}
+          <a href="https://developer.1password.com/docs/cli/get-started/">1Password CLI</a> (<code>op</code>).
+          Notes requires a Notion integration.
         </p>
 
-        <h3>Homebrew (recommended)</h3>
+        <h3 id="install-linux">Linux</h3>
+        <p>
+          For the CLI and desktop companion, open the <strong>sensei-bundle</strong> package
+          from the <a href={`${REPO}/releases/latest`}>latest release</a> in your software installer.
+          Choose DEB for Debian or Ubuntu and RPM for Fedora. Use <code>amd64</code> for x86-64
+          or <code>arm64</code> for ARM64. If the release only has archives, extract both
+          binaries from the Linux tarball into the same directory on your PATH.
+        </p>
+        <p>
+          On glibc-based Linux systems, the installer detects your architecture, verifies the
+          download and uses APT or DNF. Without either package manager it installs for your user.
+        </p>
+        <Term lines={[
+          "curl -fsSL https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh | sh",
+          "sensei --version",
+        ]} />
+        <p>
+          Open Sensei from the application menu or run <code>sensei tray</code>.
+          See the <a href="/desktop#linux">desktop guide</a> for tray and audio requirements.
+        </p>
+        <p>For a custom install, download the script and choose one of these options.</p>
+        <Term lines={[
+          "curl -fsSLO https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh",
+          { c: "CLI only, including the terminal workspace and server" },
+          "sh install.sh --cli-only",
+          { c: "CLI and desktop companion without sudo" },
+          "sh install.sh --user",
+          { c: "CLI only without sudo" },
+          "sh install.sh --user --cli-only",
+        ]} />
+        <p>
+          For user installs, add <code>~/.local/bin</code> to PATH. To upgrade, rerun the installer
+          with the same options. To remove Sensei, add <code>--uninstall</code> to that command.
+          Your catalog and recordings stay in place.
+        </p>
+
+        <h3>macOS with Homebrew</h3>
         <Term
           lines={[
             "brew install --cask kshehadeh/tap/sensei",
@@ -92,7 +127,7 @@ export default function Home() {
         <h3>Download a release</h3>
         <p>
           Every <a href={`${REPO}/releases`}>GitHub release</a> has an archive per platform plus{" "}
-          <code>checksums.txt</code>. On an Apple Silicon Mac, for the current release:
+          <code>checksums.txt</code>. Here is an example for Apple Silicon.
         </p>
         <Term
           lines={[
@@ -128,7 +163,9 @@ export default function Home() {
         />
         <p>
           Homebrew installs upgrade with Homebrew. Cargo installs rebuild the published tag. A downloaded
-          binary is replaced in place after its checksum is verified.
+          binary is replaced in place after its checksum is verified. Linux user installs also
+          update the companion if present. For DEB and RPM installs, rerun the installer or open
+          the newer package. Restart the server and companion after upgrading.
         </p>
       </section>
 
