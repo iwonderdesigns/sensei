@@ -24,6 +24,15 @@ runs:
         echo "host=$host" >> "$GITHUB_OUTPUT"
         echo "base=optimized-$host-$version-" >> "$GITHUB_OUTPUT"
         echo "prefix=optimized-$host-$version-$LOCKS-" >> "$GITHUB_OUTPUT"
+    # Restoring target/*/release first prevents Cargo from marking its
+    # cache directory. Only mark a new directory we create ourselves.
+    - name: Initialize Cargo cache directory
+      shell: bash
+      run: |
+        if [[ ! -e target ]]; then
+          mkdir target
+          printf '%s\n' 'Signature: 8a477f597d28d172789f06886806bc55' > target/CACHEDIR.TAG
+        fi
     - id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

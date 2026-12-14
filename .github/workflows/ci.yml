@@ -117,6 +117,8 @@ jobs:
             echo "key=$PREFIX$kind" >> "$GITHUB_OUTPUT"
           fi
       - name: Remove project binaries before caching
+        id: clean
+        continue-on-error: true
         if: steps.save.outputs.key != ''
         run: |
           for dir in target/*/release; do
@@ -128,7 +130,8 @@ jobs:
             fi
           done
       - name: Save optimized dependencies
-        if: steps.save.outputs.key != ''
+        if: steps.save.outputs.key != '' && steps.clean.outcome == 'success'
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
