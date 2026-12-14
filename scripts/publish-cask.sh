@@ -4,7 +4,7 @@ set -euo pipefail
 tag=${1:?Expected release tag}
 [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
 version=${tag#v}
-asset="Sensei_${version}_universal.zip"
+asset="Sensei_${version}_darwin_arm64.zip"
 # Read back the published digest, so retries need no signing or rebuilding.
 digest=$(gh release view "$tag" -R kshehadeh/sensei --json assets --jq ".assets[] | select(.name == \"$asset\") | .digest")
 [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "Missing published app digest" >&2; exit 1; }
@@ -15,11 +15,12 @@ cask "sensei" do
   version "$version"
   sha256 "${digest#sha256:}"
 
-  url "https://github.com/kshehadeh/sensei/releases/download/v#{version}/Sensei_#{version}_universal.zip"
+  url "https://github.com/kshehadeh/sensei/releases/download/v#{version}/Sensei_#{version}_darwin_arm64.zip"
   name "Sensei"
   desc "Menu bar companion and CLI for recordings, notes, secrets and agent memory"
   homepage "https://github.com/kshehadeh/sensei"
 
+  depends_on arch: :arm64
   depends_on macos: :sequoia
 
   app "Sensei.app"

@@ -1,17 +1,23 @@
-# Sensei companion for macOS
+# Sensei desktop companion
 
 ## Install
 
-On macOS 15 or later, the Homebrew cask installs both the app and the CLI
-starting with the first release containing a universal ZIP. Use
+On Windows and Linux, extract both executables from a [release archive](https://github.com/kshehadeh/sensei/releases)
+newer than v0.12.0. Keep them together and run `.\sensei.exe tray` in PowerShell
+or `./sensei tray` on Linux. See [Windows and Linux](#windows-and-linux) for
+source builds and tray requirements.
+
+### macOS
+
+On Apple Silicon with macOS 15 or later, the Homebrew cask installs both the app and the CLI. Use
 `brew install --cask kshehadeh/tap/sensei`, then `sensei tray`.
 
-With a standalone CLI newer than v0.10.0, run `sensei gui install` to install
+With a standalone CLI newer than v0.12.0, run `sensei gui install` to install
 or update the signed app in `~/Applications`. Run `sensei gui` to open it.
-You can also unzip the universal app download from GitHub Releases in Finder.
+You can also unzip the Apple Silicon app download from GitHub Releases in Finder.
 Quit the existing app before switching versions.
 
-## Build from source
+## Build from source on macOS
 
 Build with Rust 1.92 or later on macOS 15 or later. The desktop package has its own lockfile and toolchain minimum so the terminal package keeps its existing Rust baseline. Run from the repository root.
 

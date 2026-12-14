@@ -152,7 +152,7 @@ jobs:
         run: echo "SENSEI_PREBUILT_DIR=$RUNNER_TEMP/unsigned" >> "$GITHUB_ENV"
       - name: Set up packaging
         uses: ./.github/actions/release-toolchain
-      - name: Sign and notarize the universal desktop app
+      - name: Sign and notarize the Apple Silicon desktop app
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
           MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
@@ -172,6 +172,8 @@ jobs:
 
   cask:
     needs: release
+    # The optional fill job can be skipped when CI supplied all binaries.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

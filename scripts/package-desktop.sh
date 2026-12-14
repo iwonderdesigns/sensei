@@ -10,7 +10,7 @@ work=$(mktemp -d)
 work=$(cd "$work" && pwd -P)
 app="$work/Sensei.app"
 bin="$app/Contents/MacOS"
-zip="$PWD/target/Sensei_${version}_universal.zip"
+zip="$PWD/target/Sensei_${version}_darwin_arm64.zip"
 keychain="$work/signing.keychain-db"
 restore_search_list=false
 cleanup() {
@@ -28,10 +28,11 @@ for field in CFBundleShortVersionString CFBundleVersion; do
   plutil -replace "$field" -string "$version" "$app/Contents/Info.plist"
 done
 for name in sensei sensei-desktop; do
-  lipo -create "$src/aarch64-apple-darwin/release/$name" "$src/x86_64-apple-darwin/release/$name" -output "$bin/$name"
-  archs=$(lipo -archs "$bin/$name")
-  [[ $archs == *arm64* && $archs == *x86_64* ]]
-  chmod 755 "$bin/$name"
+  install -m 755 "$src/aarch64-apple-darwin/release/$name" "$bin/$name"
+  [[ $(lipo -archs "$bin/$name") == arm64 ]] || {
+    echo "Expected an Apple Silicon executable for $name" >&2
+    exit 1
+  }
 done
 
 # Local smoke tests use ad hoc signing and never produce a publishable ZIP.

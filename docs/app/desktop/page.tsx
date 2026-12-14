@@ -14,12 +14,12 @@ export default function Desktop() {
       </figure>
       <h2>Install on macOS</h2>
       <p>
-        Starting with the first release that includes a universal Mac ZIP, the Homebrew cask
+        On Apple Silicon Macs, the Homebrew cask
         installs the companion and links its bundled CLI. Launch the menu bar app when you need it.
       </p>
       <Term lines={["brew install --cask kshehadeh/tap/sensei", "sensei tray"]} />
       <p>
-        Already using a standalone CLI newer than v0.10.0? Add the app to <code>~/Applications</code> without
+        Using a standalone CLI newer than v0.12.0? Add the app to <code>~/Applications</code> without
         replacing the CLI. Repeat the install command to update the app.
       </p>
       <Term lines={["sensei gui install", "sensei gui"]} />

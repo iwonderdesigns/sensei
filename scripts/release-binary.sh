@@ -4,10 +4,16 @@ set -euo pipefail
 [[ ${2:-} == --target=* ]] || exit 1
 target=${2#--target=}
 case "$target" in
-  aarch64-apple-darwin|x86_64-apple-darwin|aarch64-unknown-linux-gnu|x86_64-unknown-linux-gnu) binary=sensei ;;
+  aarch64-apple-darwin|aarch64-unknown-linux-gnu|x86_64-unknown-linux-gnu) binary=sensei ;;
   x86_64-pc-windows-gnu) binary=sensei.exe ;;
   *) echo "Unexpected target: $target" >&2; exit 1 ;;
 esac
+
+for arg in "$@"; do
+  if [[ $arg == --manifest-path=desktop/Cargo.toml ]]; then
+    binary=${binary/sensei/sensei-desktop}
+  fi
+done
 
 # Never silently mix a downloaded build and a locally compiled one.
 if [[ $SENSEI_VERSION != "$GITHUB_REF_NAME" ]]; then

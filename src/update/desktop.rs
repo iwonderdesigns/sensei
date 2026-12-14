@@ -82,7 +82,23 @@ fn publish(source: &Path, destination: &Path, replace: bool) -> Result<()> {
     Ok(())
 }
 
+fn archive_name(release: &Release, version: &semver::Version) -> String {
+    let arm = format!("Sensei_{version}_darwin_arm64.zip");
+    let legacy = format!("Sensei_{version}_universal.zip");
+    if release.assets.iter().any(|a| a.name == arm)
+        || !release.assets.iter().any(|a| a.name == legacy)
+    {
+        arm
+    } else {
+        legacy
+    }
+}
+
 pub(super) fn install(agent: &ureq::Agent, release: &Release) -> Result<()> {
+    ensure!(
+        cfg!(target_arch = "aarch64"),
+        "Sensei.app requires Apple Silicon"
+    );
     let version = stable_version(&release.tag_name).context("Invalid release version")?;
     let app = user_app()?;
     let parent = app.parent().unwrap();
@@ -107,7 +123,7 @@ pub(super) fn install(agent: &ureq::Agent, release: &Release) -> Result<()> {
             "Sensei.app is already installed in /Applications. Run sensei tray to launch it."
         );
     }
-    let name = format!("Sensei_{version}_universal.zip");
+    let name = archive_name(release, &version);
     let bytes = download(agent, release, &name)?;
     let tmp = tempfile::tempdir_in(parent)?;
     let archive = tmp.path().join("download.zip");
@@ -160,6 +176,24 @@ mod tests {
         fs::write(dir.path().join("untouched"), "fixture").unwrap();
         assert!(verify(dir.path()).is_err());
         assert!(dir.path().join("untouched").exists());
+    }
+
+    #[test]
+    fn prefer_arm64_but_accept_older_universal_releases() {
+        let version = semver::Version::new(0, 12, 0);
+        let mut release = Release {
+            tag_name: "v0.12.0".into(),
+            html_url: String::new(),
+            assets: vec![],
+        };
+        for suffix in ["universal", "darwin_arm64"] {
+            let name = format!("Sensei_{version}_{suffix}.zip");
+            release.assets.push(crate::update::Asset {
+                name: name.clone(),
+                digest: None,
+            });
+            assert_eq!(archive_name(&release, &version), name);
+        }
     }
 
     #[test]

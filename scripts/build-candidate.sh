@@ -4,10 +4,10 @@ set -euo pipefail
 export SENSEI_VERSION=$1
 case "$RUNNER_OS" in
   macOS)
-    # Prefer the compiler with both targets over a Homebrew rustc.
+    # Prefer the Rustup compiler over a Homebrew rustc.
     PATH="$(dirname "$(rustup which --toolchain stable rustc)"):$PATH"
     xcodebuild -version
-    targets=(aarch64-apple-darwin x86_64-apple-darwin)
+    targets=(aarch64-apple-darwin)
     ;;
   Linux)
     targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
@@ -31,14 +31,12 @@ rustup run stable cargo build "${args[@]}" --bin sensei
 binary=sensei
 if [[ $RUNNER_OS == Windows ]]; then binary=sensei.exe; fi
 [[ $("target/${targets[0]}/release/$binary" --version | tr -d '\r') == "sensei $1" ]]
-if [[ $RUNNER_OS == macOS ]]; then
-  rustup run stable cargo build --manifest-path desktop/Cargo.toml "${args[@]}"
-fi
+rustup run stable cargo build --manifest-path desktop/Cargo.toml "${args[@]}"
 
 # Stage only executables, retaining the target directory even for Windows.
 for triple in "${targets[@]}"; do
   dest="target/candidate/$triple/release"
   mkdir -p "$dest"
   cp "target/$triple/release/$binary" "$dest/"
-  if [[ $RUNNER_OS == macOS ]]; then cp "target/$triple/release/sensei-desktop" "$dest/"; fi
+  cp "target/$triple/release/${binary/sensei/sensei-desktop}" "$dest/"
 done

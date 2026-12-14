@@ -13,7 +13,6 @@ builds:
     flags: [--release, --locked]
     targets:
       - aarch64-apple-darwin
-      - x86_64-apple-darwin
     env:
       - SENSEI_VERSION=v{{ .Version }}
   - id: sensei-linux
@@ -33,6 +32,32 @@ builds:
     binary: sensei
     command: build
     flags: [--release, --locked]
+    targets:
+      - x86_64-pc-windows-gnu
+    env:
+      - SENSEI_VERSION=v{{ .Version }}
+      - CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+      - CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
+      - CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++
+      - AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
+
+  - id: desktop-linux
+    builder: rust
+    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
+    binary: sensei-desktop
+    command: zigbuild
+    flags: [--release, --locked, --manifest-path=desktop/Cargo.toml, --target-dir=target]
+    targets:
+      - x86_64-unknown-linux-gnu
+      - aarch64-unknown-linux-gnu
+    env:
+      - SENSEI_VERSION=v{{ .Version }}
+  - id: desktop-windows
+    builder: rust
+    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
+    binary: sensei-desktop
+    command: build
+    flags: [--release, --locked, --manifest-path=desktop/Cargo.toml, --target-dir=target]
     targets:
       - x86_64-pc-windows-gnu
     env:
@@ -66,7 +91,7 @@ archives:
     files:
       - README.md
   - id: other
-    ids: [sensei-linux, sensei-windows]
+    ids: [sensei-linux, sensei-windows, desktop-linux, desktop-windows]
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -78,7 +103,7 @@ archives:
 checksum:
   name_template: checksums.txt
   extra_files:
-    - glob: 'target/Sensei_{{ .Version }}_universal.zip'
+    - glob: 'target/Sensei_{{ .Version }}_darwin_arm64.zip'
 
 changelog:
   sort: asc
@@ -89,4 +114,4 @@ release:
     name: sensei
   name_template: '{{ .Tag }}'
   extra_files:
-    - glob: 'target/Sensei_{{ .Version }}_universal.zip'
+    - glob: 'target/Sensei_{{ .Version }}_darwin_arm64.zip'

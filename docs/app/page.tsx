@@ -87,7 +87,7 @@ export default function Home() {
             "sensei --version",
           ]}
         />
-        <p>On macOS the cask installs a binary signed with a Developer ID and notarized by Apple.</p>
+        <p>On Apple Silicon Macs the cask installs a binary signed with a Developer ID and notarized by Apple.</p>
 
         <h3>Download a release</h3>
         <p>
@@ -105,7 +105,7 @@ export default function Home() {
           ]}
         />
         <p>
-          Use <code>darwin_amd64</code>, <code>linux_amd64</code>, <code>linux_arm64</code>, or{" "}
+          Use <code>linux_amd64</code>, <code>linux_arm64</code>, or{" "}
           <code>windows_amd64</code> (a <code>.zip</code>) for other platforms. Replace <code>0.4.0</code>{" "}
           with the tag you want.
         </p>

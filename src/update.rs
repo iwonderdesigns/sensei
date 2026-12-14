@@ -45,7 +45,9 @@ pub fn install_gui() -> Result<()> {
         desktop::install(&agent, &release)
     }
     #[cfg(not(target_os = "macos"))]
-    bail!("The downloadable Sensei companion currently requires macOS 15 or later")
+    bail!(
+        "The downloadable Sensei companion currently requires Apple Silicon and macOS 15 or later"
+    )
 }
 
 fn release_agent() -> ureq::Agent {
@@ -395,7 +397,6 @@ fn install_archive(
 ) -> Result<()> {
     let platform = match (env::consts::OS, env::consts::ARCH) {
         ("macos", "aarch64") => "darwin_arm64.tar.gz",
-        ("macos", "x86_64") => "darwin_amd64.tar.gz",
         ("linux", "aarch64") => "linux_arm64.tar.gz",
         ("linux", "x86_64") => "linux_amd64.tar.gz",
         ("windows", "x86_64") => "windows_amd64.zip",

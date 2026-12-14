@@ -78,11 +78,12 @@ jobs:
           args=(--locked --release --target "$HOST" --config profile.release.package.sensei.debug-assertions=true)
           cargo clippy "${args[@]}" --all-targets -- -D warnings
           cargo test "${args[@]}"
+          cargo build --manifest-path desktop/Cargo.toml --target-dir target --locked --release --target "$HOST"
       - name: Validate release configuration
         if: runner.os == 'Linux'
         run: task release:check
 
-      # Additional architectures and the companion are release-only.
+      # Additional architectures are release-only.
       - name: Look for a release tag on the checked commit
         if: github.event_name == 'push'
         id: tag
@@ -125,7 +126,7 @@ jobs:
             triple=${dir#target/}
             triple=${triple%/release}
             cargo clean --locked --release --package sensei --target "$triple"
-            if [[ $triple == *-apple-darwin && -f $dir/sensei-desktop ]]; then
+            if [[ -f $dir/sensei-desktop || -f $dir/sensei-desktop.exe ]]; then
               cargo clean --manifest-path desktop/Cargo.toml --target-dir target --locked --release --package sensei-desktop --target "$triple"
             fi
           done

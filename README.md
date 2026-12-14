@@ -21,7 +21,7 @@ built but less tested on Windows.
 
 ## Install on macOS
 
-For releases with a universal app ZIP, the Homebrew cask installs both
+On Apple Silicon, the Homebrew cask installs both
 `Sensei.app` and a link to the CLI inside it. The menu bar companion only
 starts when you open it.
 
@@ -30,8 +30,8 @@ brew install --cask kshehadeh/tap/sensei
 sensei tray
 ```
 
-Prefer just the CLI? Use the standalone archive for your architecture.
-To add the companion later, use a CLI newer than v0.10.0 and run
+Prefer just the CLI? Use the standalone ARM64 archive.
+To add the companion later, use a CLI newer than v0.12.0 and run
 
 ```sh
 sensei gui install
@@ -43,11 +43,21 @@ digest and app signature, and installs into `~/Applications/Sensei.app`.
 Run it again to update that copy. It leaves your standalone CLI in place.
 For a Homebrew installation, use `sensei update` to upgrade both together.
 
+Through v0.12.0, the built-in app installer looks for a universal ZIP.
+For a one-time upgrade on Apple Silicon, update the standalone CLI first or
+download the new app ZIP from GitHub Releases and replace the app after quitting.
+Homebrew users can upgrade the cask as usual. v0.12.0 was the last Intel Mac release.
+
+On Windows and Linux, [release archives](https://github.com/kshehadeh/sensei/releases)
+newer than v0.12.0 include the experimental desktop companion. Extract both
+executables into the same directory and run `sensei tray` from your PATH.
+To update the companion, quit it and replace both files from the new archive.
+
 ## Requirements
 
 To record:
 
-- **macOS 15+** needs an active display and system capture permission.
+- **macOS 15+** on Apple Silicon needs an active display and system capture permission.
 - **Windows** uses WASAPI loopback for the default playback device. Allow
   microphone access for desktop apps to record your voice. Only the front
   left and right channels are recorded from surround devices.
@@ -839,18 +849,19 @@ assertions only for the Sensei package during checks to isolate test catalogs
 from the login keychain. The shipping build never uses this override.
 
 Each platform saves downloaded crates and compiled dependencies on `main`.
-A tagged main build also caches the additional architectures and Mac GUI.
+CI builds the native desktop companion on each platform. Tagged main builds
+also cache dependencies for Linux ARM64.
 Tags that arrive later can restore these caches but cannot populate them
 for other tags. Ordinary pushes skip the extra targets and packaging.
 
 When a runner sees a release tag on its commit, it builds its own platform's
-CLI targets. The Mac also builds both architectures of the companion.
+CLI and companion for each supported architecture.
 These builds run in parallel and cache dependencies separately. GitHub keeps
-the seven executables for two days. After CI passes, the release collects
+the eight executables for two days. After CI passes, the release collects
 the matching artifacts and builds only missing platforms, for example when
 a tag arrived after a runner finished.
 
-The app combines both Mac architectures of each executable with `lipo`.
+The app packages the Apple Silicon CLI and companion together.
 The release signs the nested CLI and the app, notarizes and staples the app,
 and includes its ZIP in the same release and checksum file as the standalone
 archives. The Homebrew job reads the published ZIP digest and links the CLI
@@ -862,12 +873,12 @@ Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 
 | Platform | Architectures | Archive |
 | --- | --- | --- |
-| macOS 15+ | Universal (Apple Silicon and Intel) | `Sensei_<version>_universal.zip` (app + CLI) |
-| macOS 15+ | Apple Silicon, Intel | `.tar.gz` (CLI only) |
-| Linux | x86-64, ARM64 | `.tar.gz` |
-| Windows | x86-64 | `.zip` |
+| macOS 15+ | Apple Silicon | `Sensei_<version>_darwin_arm64.zip` (app + CLI) |
+| macOS 15+ | Apple Silicon | `.tar.gz` (CLI only) |
+| Linux | x86-64, ARM64 | `.tar.gz` (CLI + companion) |
+| Windows | x86-64 | `.zip` (CLI + companion) |
 
-Linux and Windows binaries support secrets, notes, and the recording library, but **cannot record audio**.
+Recording on Linux and Windows is experimental.
 macOS binaries are Developer ID signed and notarized using GoReleaser and Quill,
 with a microphone entitlement. Releases
 include `checksums.txt` and update the `sensei` cask in `kshehadeh/homebrew-tap`.
@@ -886,7 +897,7 @@ The release workflow fails if any secret is missing, rather than publishing
 unsigned macOS binaries. Do not commit signing keys.
 
 For local release validation on macOS, use Rustup (not just Homebrew Rust),
-full Xcode with a macOS 15+ SDK and Swift libraries for both architectures, and:
+full Xcode with a macOS 15+ SDK and Swift libraries for Apple Silicon, and:
 
 ```sh
 brew install go-task goreleaser cmake zig cargo-zigbuild mingw-w64
@@ -902,8 +913,6 @@ GoReleaser installs the Rust target libraries automatically. Apple targets use
 Cargo and Apple's Swift toolchain, Linux cross-builds use Zig, and Windows
 cross-builds use MinGW. Snapshot artifacts go into the ignored `dist/` directory.
 `sensei --version` reports the release tag (or Git version with `task build`).
-Command Line Tools alone can build the host architecture, but may omit the
-Intel Swift compatibility libraries required for the complete release.
 
 On macOS, `task build` and `task run` sign local builds with the sole valid
 Developer ID Application identity. To select a specific certificate, set
