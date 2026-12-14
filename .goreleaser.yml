@@ -90,15 +90,65 @@ archives:
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - README.md
-  - id: other
-    ids: [sensei-linux, sensei-windows, desktop-linux, desktop-windows]
+  - id: windows
+    ids: [sensei-windows, desktop-windows]
+    formats: [zip]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files: [README.md]
+  - id: linux
+    ids: [sensei-linux, desktop-linux]
     formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - README.md
+      - src: packaging/linux/*.desktop
+        strip_parent: true
+      - src: desktop/icons/window.png
+        strip_parent: true
+
+nfpms:
+  - id: sensei-cli
+    package_name: sensei-cli
+    ids: [sensei-linux]
+    formats: [deb, rpm]
+    file_name_template: "sensei-cli_{{ .Version }}_linux_{{ .Arch }}"
+    maintainer: Karim Shehadeh <kshehadeh@users.noreply.github.com>
+    description: Sensei command line, terminal UI and local server
+    conflicts: [sensei-bundle]
+    dependencies: [ca-certificates]
+  - id: sensei
+    package_name: sensei
+    ids: [desktop-linux]
+    formats: [deb, rpm]
+    file_name_template: "sensei_{{ .Version }}_linux_{{ .Arch }}"
+    maintainer: Karim Shehadeh <kshehadeh@users.noreply.github.com>
+    description: Sensei desktop companion
+    conflicts: [sensei-bundle]
+    # scripts/release-config.sh pins the CLI dependency for tagged releases.
+    overrides:
+      deb:
+        dependencies: ["sensei-cli", pulseaudio-utils, libx11-6, libxkbcommon0, libgl1]
+      rpm:
+        dependencies: ["sensei-cli", pulseaudio-utils, libX11, libxkbcommon, libglvnd-glx]
+    contents: &desktop_files
+      - src: packaging/linux/com.iwonderdesigns.sensei.desktop
+        dst: /usr/share/applications/com.iwonderdesigns.sensei.desktop
+      - src: desktop/icons/window.png
+        dst: /usr/share/icons/hicolor/128x128/apps/com.iwonderdesigns.sensei.png
+  - id: sensei-bundle
+    package_name: sensei-bundle
+    ids: [sensei-linux, desktop-linux]
+    formats: [deb, rpm]
+    file_name_template: "sensei-bundle_{{ .Version }}_linux_{{ .Arch }}"
+    maintainer: Karim Shehadeh <kshehadeh@users.noreply.github.com>
+    description: Sensei CLI and desktop companion
+    conflicts: [sensei, sensei-cli]
+    overrides:
+      deb:
+        dependencies: [ca-certificates, pulseaudio-utils, libx11-6, libxkbcommon0, libgl1]
+      rpm:
+        dependencies: [ca-certificates, pulseaudio-utils, libX11, libxkbcommon, libglvnd-glx]
+    contents: *desktop_files
 
 checksum:
   name_template: checksums.txt

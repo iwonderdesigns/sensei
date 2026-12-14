@@ -131,6 +131,13 @@ pub fn run(check_only: bool) -> Result<()> {
     let executable = env::current_exe()
         .and_then(fs::canonicalize)
         .context("could not locate the installed Sensei executable")?;
+    #[cfg(target_os = "linux")]
+    if executable == Path::new("/usr/bin/sensei") {
+        bail!(
+            "System installation. Install the new .deb or .rpm with apt or dnf from {}",
+            release.html_url
+        );
+    }
     match detect_installation(&executable)? {
         Installation::Homebrew { brew, kind } => {
             println!("Updating Sensei with Homebrew...");
@@ -372,7 +379,7 @@ fn download(agent: &ureq::Agent, release: &Release, name: &str) -> Result<Vec<u8
         .with_context(|| format!("could not download {name}"))?
         .body_mut()
         .with_config()
-        .limit(64 * 1024 * 1024)
+        .limit(256 * 1024 * 1024)
         .read_to_vec()
         .with_context(|| format!("could not read {name}"))?;
     let actual = ring::digest::digest(&ring::digest::SHA256, &archive);
@@ -420,15 +427,10 @@ fn install_archive(
     FileExt::try_lock(&lock).context("could not acquire the Sensei update lock")?;
 
     let archive = download(agent, release, &name)?;
-    let mut replacement = NamedTempFile::new_in(directory)?;
-    extract_executable(&archive, replacement.as_file_mut())
-        .context("could not extract the Sensei executable")?;
-    replacement
-        .as_file()
-        .set_permissions(executable.metadata()?.permissions())?;
-    replacement.as_file().sync_all()?;
-    replace_executable(replacement, executable)
-        .with_context(|| format!("could not replace {}", executable.display()))?;
+    #[cfg(target_os = "linux")]
+    install_linux_archive(&archive, executable)?;
+    #[cfg(not(target_os = "linux"))]
+    replace_executable(stage_binary(&archive, executable, "sensei")?, executable)?;
     println!(
         "Updated Sensei to {} at {}.",
         release.tag_name,
@@ -437,23 +439,58 @@ fn install_archive(
     Ok(())
 }
 
+fn stage_binary(archive: &[u8], path: &Path, name: &str) -> Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(path.parent().context("missing installation directory")?)?;
+    extract_executable(archive, file.as_file_mut(), name)
+        .with_context(|| format!("could not extract {name}"))?;
+    file.as_file()
+        .set_permissions(path.metadata()?.permissions())?;
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn install_linux_archive(archive: &[u8], executable: &Path) -> Result<()> {
+    let cli = stage_binary(archive, executable, "sensei")?;
+    let desktop = executable.with_file_name("sensei-desktop");
+    if !desktop.try_exists()? {
+        return replace_executable(cli, executable);
+    }
+    ensure!(
+        desktop.symlink_metadata()?.is_file(),
+        "expected a regular sensei-desktop file"
+    );
+    let companion = stage_binary(archive, &desktop, "sensei-desktop")?;
+    // Stage both before publishing either. Keep the old inode for rollback.
+    let backup = tempfile::tempdir_in(desktop.parent().unwrap())?;
+    let previous = backup.path().join("sensei-desktop");
+    fs::hard_link(&desktop, &previous)?;
+    replace_executable(companion, &desktop)?;
+    if let Err(error) = replace_executable(cli, executable) {
+        fs::rename(&previous, &desktop).context("could not restore sensei-desktop")?;
+        return Err(error);
+    }
+    println!("Restart the Sensei server and desktop companion to use the update.");
+    Ok(())
+}
+
 #[cfg(unix)]
-fn extract_executable(archive: &[u8], destination: &mut fs::File) -> Result<()> {
+fn extract_executable(archive: &[u8], destination: &mut fs::File, name: &str) -> Result<()> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(archive));
     for entry in archive.entries()? {
         let mut entry = entry?;
-        if entry.path()? == Path::new("sensei") && entry.header().entry_type().is_file() {
+        if entry.path()? == Path::new(name) && entry.header().entry_type().is_file() {
             io::copy(&mut entry, destination)?;
             return Ok(());
         }
     }
-    bail!("the archive does not contain the sensei binary");
+    bail!("the archive does not contain the {name} binary");
 }
 
 #[cfg(windows)]
-fn extract_executable(archive: &[u8], destination: &mut fs::File) -> Result<()> {
+fn extract_executable(archive: &[u8], destination: &mut fs::File, name: &str) -> Result<()> {
     let mut archive = zip::ZipArchive::new(io::Cursor::new(archive))?;
-    let mut entry = archive.by_name("sensei.exe")?;
+    let mut entry = archive.by_name(&format!("{name}.exe"))?;
     ensure!(
         entry.is_file() && !entry.is_symlink(),
         "sensei.exe is not a regular file"
@@ -494,6 +531,40 @@ fn replace_executable(replacement: NamedTempFile, executable: &Path) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn linux_updates_only_installed_components_and_stages_both_first() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cli = dir.path().join("sensei");
+        let desktop = dir.path().join("sensei-desktop");
+        fs::write(&cli, "old")?;
+        let archive = |names: &[&str]| -> Result<Vec<u8>> {
+            let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+                Vec::new(),
+                Default::default(),
+            ));
+            for name in names {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(name.len() as u64);
+                header.set_cksum();
+                tar.append_data(&mut header, name, name.as_bytes())?;
+            }
+            Ok(tar.into_inner()?.finish()?)
+        };
+        let full = archive(&["sensei", "sensei-desktop"])?;
+        install_linux_archive(&full, &cli)?;
+        assert!(!desktop.exists());
+        fs::write(&cli, "old")?;
+        fs::write(&desktop, "old")?;
+        assert!(install_linux_archive(&archive(&["sensei"])?, &cli).is_err());
+        assert_eq!(fs::read_to_string(&cli)?, "old");
+        assert_eq!(fs::read_to_string(&desktop)?, "old");
+        install_linux_archive(&full, &cli)?;
+        assert_eq!(fs::read_to_string(cli)?, "sensei");
+        assert_eq!(fs::read_to_string(desktop)?, "sensei-desktop");
+        Ok(())
+    }
 
     #[test]
     fn stable_versions_sort_numerically_and_exclude_development_builds() {

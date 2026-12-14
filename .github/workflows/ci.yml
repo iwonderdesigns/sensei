@@ -81,7 +81,11 @@ jobs:
           cargo build --manifest-path desktop/Cargo.toml --target-dir target --locked --release --target "$HOST"
       - name: Validate release configuration
         if: runner.os == 'Linux'
-        run: task release:check
+        run: |
+          task release:check
+          bash scripts/release-config.sh v1.2.3 > "$RUNNER_TEMP/release.yml"
+          goreleaser check --config "$RUNNER_TEMP/release.yml"
+          sh scripts/test-linux-install.sh
 
       # Additional architectures are release-only.
       - name: Look for a release tag on the checked commit

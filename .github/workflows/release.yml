@@ -161,7 +161,9 @@ jobs:
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
         run: bash scripts/package-desktop.sh "$GITHUB_REF_NAME"
       - name: Publish signed and notarized release
-        run: goreleaser release --clean --timeout=75m
+        run: |
+          bash scripts/release-config.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release.yml"
+          goreleaser release --config "$RUNNER_TEMP/release.yml" --clean --timeout=75m
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
           MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
