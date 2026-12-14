@@ -85,3 +85,10 @@ with `pactl` and `parec` on PATH. Restart the server and companion after install
 the tools. Linux uses the StatusNotifierItem tray backend and requires X11 for
 global shortcuts. See [recording requirements](../README.md#requirements)
 and [saved-file transcription](../README.md#transcription).
+
+On Linux the companion starts with the editor closed. Right-click the Sensei
+tray icon and choose **Quick Note** or **Add Memory**. On Sway or Hyprland
+with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
+configuration and reload Waybar. The bar and Sensei must run in the same
+D-Bus user session. Run `sensei tray` in a terminal to check for a missing
+tray host on systems with `busctl`.

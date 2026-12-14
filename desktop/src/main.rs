@@ -5,7 +5,7 @@ mod tray;
 use eframe::egui::{self, ViewportCommand as Window};
 use serde_json::{Value, json};
 use std::{
-    sync::mpsc,
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -15,11 +15,11 @@ enum Event {
     Reply(&'static str, Option<Value>),
 }
 #[derive(Clone)]
-struct Sender(mpsc::Sender<Event>, egui::Context);
+struct Sender(mpsc::Sender<Event>, Arc<Mutex<egui::Context>>);
 impl Sender {
     fn send(&self, event: Event) {
         if self.0.send(event).is_ok() {
-            self.1.request_repaint()
+            self.1.lock().unwrap().clone().request_repaint()
         }
     }
     fn request(&self, path: &'static str, body: Value) {
@@ -100,6 +100,29 @@ struct App {
 }
 
 impl App {
+    fn poll_status(&mut self) {
+        self.poll = None;
+        self.pending = true;
+        self.tx.request(STATUS, Value::Null);
+    }
+
+    fn handle(&mut self, ctx: &egui::Context, event: Event) {
+        match event {
+            Event::Action(a) => match a.as_str() {
+                "note" | "memory" => self.open(ctx, a == "note"),
+                "quit" => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(Window::Close);
+                    ctx.request_repaint();
+                }
+                "record" => self.record("both"),
+                "system" => self.record("system"),
+                _ => {}
+            },
+            Event::Reply(path, value) => self.reply(ctx, path, value),
+        }
+    }
+
     fn hide(&mut self, ctx: &egui::Context) {
         self.visible = false;
         ctx.send_viewport_cmd(Window::Visible(false));
@@ -223,36 +246,24 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         // eframe delivers Window::Close as a close request on a later frame.
-        // Only ordinary editor closes should be cancelled and hidden.
+        // Linux returns to the tray loop when the editor closes.
         if self.quitting {
             return;
         }
         while let Ok(event) = self.rx.try_recv() {
-            match event {
-                Event::Action(a) => match a.as_str() {
-                    "note" | "memory" => self.open(ctx, a == "note"),
-                    "quit" => {
-                        self.quitting = true;
-                        ctx.send_viewport_cmd(Window::Close);
-                        ctx.request_repaint();
-                        return;
-                    }
-                    "record" => self.record("both"),
-                    "system" => self.record("system"),
-                    _ => {}
-                },
-                Event::Reply(path, value) => self.reply(ctx, path, value),
+            self.handle(ctx, event);
+            if self.quitting {
+                return;
             }
         }
         if ctx.input(|i| i.viewport().close_requested()) {
+            #[cfg(not(target_os = "linux"))]
             ctx.send_viewport_cmd(Window::CancelClose);
             self.hide(ctx);
         }
         if let Some(next) = self.poll {
             if Instant::now() >= next {
-                self.poll = None;
-                self.pending = true;
-                self.tx.request(STATUS, Value::Null);
+                self.poll_status();
             } else {
                 ctx.request_repaint_after(next.saturating_duration_since(Instant::now()))
             }
@@ -462,34 +473,96 @@ fn main() -> eframe::Result {
         }));
         options
     };
+    #[cfg(target_os = "linux")]
+    return run_tray(options);
+
+    #[cfg(not(target_os = "linux"))]
     eframe::run_native(
         "Sensei",
         options,
-        Box::new(|cc| {
-            let (tx, rx) = mpsc::channel();
-            let tx = Sender(tx, cc.egui_ctx.clone());
-            let tray = tray::Tray::new(tx.clone())?;
-            let mac = cfg!(target_os = "macos");
-            tx.request(STATUS, Value::Null);
-            Ok(Box::new(App {
-                tx,
-                rx,
-                tray,
-                drafts: Default::default(),
-                note: false,
-                focus: true,
-                visible: !mac,
-                quitting: false,
-                ids: vec![],
-                destination: String::new(),
-                loading: false,
-                session: Value::Null,
-                pending: true,
-                stop_after_poll: None,
-                poll: None,
-            }))
-        }),
+        Box::new(|cc| Ok(Box::new(App::new(cc.egui_ctx.clone())?))),
     )
+}
+
+impl App {
+    fn new(ctx: egui::Context) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let (tx, rx) = mpsc::channel();
+        let tx = Sender(tx, Arc::new(Mutex::new(ctx)));
+        let tray = tray::Tray::new(tx.clone())?;
+
+        tx.request(STATUS, Value::Null);
+        Ok(App {
+            tx,
+            rx,
+            tray,
+            drafts: Default::default(),
+            note: false,
+            focus: true,
+            visible: cfg!(windows),
+            quitting: false,
+            ids: vec![],
+            destination: String::new(),
+            loading: false,
+            session: Value::Null,
+            pending: true,
+            stop_after_poll: None,
+            poll: None,
+        })
+    }
+}
+
+// Wayland cannot hide a mapped winit window. Keep the tray and drafts alive
+// between editor sessions, and only run the native window loop on demand.
+#[cfg(target_os = "linux")]
+fn run_tray(options: eframe::NativeOptions) -> eframe::Result {
+    let idle = egui::Context::default();
+    let mut app = App::new(idle.clone()).map_err(eframe::Error::AppCreation)?;
+    while !app.quitting {
+        let event = if let Some(next) = app.poll {
+            match app
+                .rx
+                .recv_timeout(next.saturating_duration_since(Instant::now()))
+            {
+                Ok(event) => event,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    app.poll_status();
+                    continue;
+                }
+                Err(_) => break,
+            }
+        } else {
+            let Ok(event) = app.rx.recv() else { break };
+            event
+        };
+        app.handle(&egui::Context::default(), event);
+
+        if app.visible {
+            eframe::run_native(
+                "Sensei",
+                options.clone(),
+                Box::new(|cc| {
+                    *app.tx.1.lock().unwrap() = cc.egui_ctx.clone();
+                    Ok(Box::new(&mut app))
+                }),
+            )?;
+            *app.tx.1.lock().unwrap() = idle.clone();
+            app.visible = false;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+impl eframe::App for &mut App {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if self.visible {
+            (**self).update(ctx, frame);
+        }
+        if !self.visible {
+            ctx.send_viewport_cmd(Window::Close);
+            ctx.request_repaint();
+        }
+    }
 }
 
 #[cfg(test)]

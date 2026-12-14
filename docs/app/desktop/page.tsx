@@ -19,7 +19,10 @@ export default function Desktop() {
       </p>
       <Term lines={["sensei tray"]} />
       <p>
+        The editor stays closed until you choose Quick Note or Add Memory from the tray menu.
         If the icon is missing, check that your desktop supports StatusNotifierItem tray icons.
+        On Sway or Hyprland with Waybar, add <code>&quot;tray&quot;</code> to your existing
+        <code> modules-right</code> list and reload Waybar. Right-click the icon to open the menu.
         On X11, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> to start or stop recording.
         On Wayland, use the tray menu.
       </p>

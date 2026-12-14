@@ -74,6 +74,10 @@ impl Tray {
         let builder = TrayIconBuilder::new().with_icon_templated(icon());
         #[cfg(not(target_os = "macos"))]
         let builder = TrayIconBuilder::new().with_icon(icon());
+        #[cfg(target_os = "linux")]
+        let builder = builder
+            .with_id("com.iwonderdesigns.sensei")
+            .with_title("Sensei");
         let icon = builder
             .with_tooltip("Sensei")
             .with_menu(Box::new(menu.clone()))
@@ -121,6 +125,11 @@ impl Tray {
         self.record
             .set_text(format!("{label}     {}", self.shortcut));
         self.record.set_enabled(enabled);
-        self.icon.set_title(Some(timer));
+        let title = if cfg!(target_os = "linux") && timer.is_empty() {
+            "Sensei"
+        } else {
+            timer
+        };
+        self.icon.set_title(Some(title));
     }
 }

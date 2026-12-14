@@ -98,6 +98,25 @@ fn launch_tray() -> anyhow::Result<()> {
         desktop.is_file(),
         "Sensei companion not found. On macOS run `sensei gui install`, or install sensei-desktop alongside the CLI."
     );
+    // ksni waits for a tray host even when the session has none.
+    #[cfg(target_os = "linux")]
+    if let Ok(probe) = Command::new("busctl")
+        .args([
+            "--user",
+            "--timeout=1s",
+            "get-property",
+            "org.kde.StatusNotifierWatcher",
+            "/StatusNotifierWatcher",
+            "org.kde.StatusNotifierWatcher",
+            "IsStatusNotifierHostRegistered",
+        ])
+        .output()
+        && (!probe.status.success() || probe.stdout.trim_ascii() == b"b false")
+    {
+        eprintln!(
+            "Could not detect a system tray. Sensei needs a StatusNotifierItem host. On Sway or Hyprland, enable the Waybar tray module."
+        );
+    }
     let mut command = Command::new(desktop);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
