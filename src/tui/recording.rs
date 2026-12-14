@@ -32,12 +32,12 @@ const SOURCES: [(Source, &str, &str); 3] = [
     (
         Source::Both,
         "System audio + microphone",
-        "Mix Mac playback and your voice into one stereo WAV",
+        "Mix system playback and your voice into one stereo WAV",
     ),
     (
         Source::System,
         "System audio",
-        "Everything playing on this Mac",
+        "Everything playing on this device",
     ),
     (Source::Mic, "Microphone", "The default input device only"),
 ];
@@ -214,7 +214,7 @@ impl RecordingTab {
             trash: crate::backend::move_to_trash,
             start_session: Session::start,
             speech_check: None,
-            speech_unavailable: Some("Checking Apple transcription…".into()),
+            speech_unavailable: Some("Checking transcription…".into()),
             has_transcript: false,
             transcription: None,
             transcription_status: String::new(),
@@ -299,11 +299,19 @@ impl RecordingTab {
         Ok(())
     }
 
+    fn live_unavailable(reason: Option<&str>) -> Option<&str> {
+        if cfg!(target_os = "macos") {
+            reason
+        } else {
+            Some("Use Whisper after saving the recording")
+        }
+    }
+
     fn tick_transcription(&mut self) {
         if let Some(check) = &self.speech_check {
             self.speech_unavailable = match check.try_recv() {
                 Ok(result) => result.err().map(|error| format!("{error:#}")),
-                Err(TryRecvError::Disconnected) => Some("Cannot check Apple transcription".into()),
+                Err(TryRecvError::Disconnected) => Some("Cannot check transcription".into()),
                 Err(TryRecvError::Empty) => return,
             };
             self.speech_check = None;
@@ -650,8 +658,10 @@ impl RecordingTab {
                     KeyCode::Enter => Some(index),
                     KeyCode::Char(digit @ '1'..='3') => Some(usize::from(digit as u8 - b'1')),
                     KeyCode::Char('t') => {
-                        if let Some(reason) = &self.speech_unavailable {
-                            self.notify(Tone::Warning, reason.clone());
+                        if let Some(reason) =
+                            Self::live_unavailable(self.speech_unavailable.as_deref())
+                        {
+                            self.notify(Tone::Warning, reason.to_owned());
                         } else {
                             live_transcription = !live_transcription;
                         }
@@ -1298,7 +1308,7 @@ impl Feature for RecordingTab {
                     vec![("⏎", "start"), ("tab", "sources"), ("^U", "clear")]
                 } else {
                     let mut hints = vec![("↑↓", "choose"), ("⏎", "start"), ("tab", "name")];
-                    if self.speech_unavailable.is_none() {
+                    if Self::live_unavailable(self.speech_unavailable.as_deref()).is_none() {
                         hints.push(("t", "toggle live"));
                     }
                     hints.push(("1-3", "quick start"));
@@ -1430,7 +1440,7 @@ impl Feature for RecordingTab {
                 frame,
                 area,
                 modal,
-                self.speech_unavailable.as_deref(),
+                Self::live_unavailable(self.speech_unavailable.as_deref()),
                 &mut self.list_hit,
             );
         }
@@ -1639,7 +1649,7 @@ fn draw_banner(frame: &mut Frame, area: Rect, capture: &Capture) {
             Span::styled("◌ Starting", theme.warning().bold()),
             Span::raw("  "),
             Span::styled(
-                "Waiting for capture. Respond to any macOS permission prompt.",
+                "Waiting for capture. Respond to any permission prompt.",
                 theme.muted(),
             ),
         ],
@@ -2084,6 +2094,10 @@ mod tests {
         ));
         tab.speech_unavailable = None;
         press(&mut tab, KeyCode::Char('t'));
+        if !cfg!(target_os = "macos") {
+            assert!(snapshot(&mut tab, 100, 30).contains("Live transcription disabled"));
+            return;
+        }
         assert!(snapshot(&mut tab, 100, 30).contains("Live transcription: On"));
         tab.start_session = |args| {
             assert!(args.live_transcription);

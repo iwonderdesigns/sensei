@@ -64,4 +64,16 @@ cargo test --locked --manifest-path desktop/Cargo.toml
 
 The build script signs locally with an ad hoc signature by default. Set `SENSEI_SIGN_IDENTITY` for a stable signing identity and `PROFILE=release` for optimized builds. The script does not notarize or install the app. To start at login, add the built app in System Settings → General → Login Items.
 
-Windows and Linux builds are experimental. Place the CLI beside the desktop executable. Recording controls are macOS-only. Linux uses the StatusNotifierItem tray backend and requires X11 for global shortcuts.
+### Windows and Linux
+
+These builds are experimental. From the repository root, build matching binaries with
+`cargo build --locked --bin sensei` and
+`cargo build --locked --manifest-path desktop/Cargo.toml --target-dir target`.
+Keep both executables together and launch the companion with `target/debug/sensei tray`.
+
+Use the tray menu or Ctrl+Alt+R to start and stop recording. Windows captures
+the default WASAPI playback device. Linux needs PulseAudio or PipeWire-Pulse
+with `pactl` and `parec` on PATH. Restart the server and companion after installing
+the tools. Linux uses the StatusNotifierItem tray backend and requires X11 for
+global shortcuts. See [recording requirements](../README.md#requirements)
+and [saved-file transcription](../README.md#transcription).

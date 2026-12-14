@@ -1,8 +1,8 @@
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 use crate::{audio::Packet, cli::Source};
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 use anyhow::Result;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
@@ -27,35 +27,44 @@ pub fn fail(failure: &Failure, message: impl Into<String>) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn devices() -> Result<Vec<Device>> {
-    anyhow::bail!(
-        "Audio capture currently requires macOS 15+. Windows and Linux backends are not implemented yet"
-    )
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn move_to_trash(_: &std::path::Path) -> Result<()> {
-    anyhow::bail!("Moving recordings to the Trash is only supported on macOS")
-}
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{Capture, devices};
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{Capture, devices};
 
 #[cfg(not(target_os = "macos"))]
 pub fn clock() -> f64 {
-    0.0
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+pub fn devices() -> Result<Vec<Device>> {
+    anyhow::bail!("Audio capture is unavailable on this platform")
 }
 
 #[cfg(not(target_os = "macos"))]
+pub fn move_to_trash(_: &std::path::Path) -> anyhow::Result<()> {
+    anyhow::bail!("Moving recordings to the Trash is only supported on macOS")
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 pub struct Capture;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 impl Capture {
     pub fn input_name(&self) -> Option<&str> {
         None
     }
     pub fn start(_: Source, _: Option<&str>, _: SyncSender<Packet>, _: Failure) -> Result<Self> {
-        anyhow::bail!(
-            "Audio capture currently requires macOS 15+. Windows and Linux backends are not implemented yet"
-        )
+        anyhow::bail!("Audio capture is unavailable on this platform")
     }
     pub fn stop(&mut self) -> Result<()> {
         Ok(())
@@ -65,9 +74,26 @@ impl Capture {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 impl Drop for Capture {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+pub fn available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        ["parec", "pactl"].iter().all(|tool| {
+            std::env::split_paths(&path).any(|dir| {
+                dir.join(tool)
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            })
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    cfg!(any(windows, target_os = "macos"))
 }

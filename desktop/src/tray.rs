@@ -60,12 +60,9 @@ impl Tray {
         }
         let record = MenuItem::with_id("record", "Checking recording…", false, None);
         let system = MenuItem::with_id("system", "Record System Audio Only", false, None);
-        let mut shortcut = String::new();
-        if cfg!(target_os = "macos") {
-            shortcut = register("record", "R");
-            menu.append(&record)?;
-            menu.append(&system)?;
-        }
+        let shortcut = register("record", "R");
+        menu.append(&record)?;
+        menu.append(&system)?;
         menu.append(&PredefinedMenuItem::separator())?;
         menu.append(&MenuItem::with_id(
             "quit",
@@ -73,8 +70,11 @@ impl Tray {
             true,
             None,
         ))?;
-        let icon = TrayIconBuilder::new()
-            .with_icon_templated(icon())
+        #[cfg(target_os = "macos")]
+        let builder = TrayIconBuilder::new().with_icon_templated(icon());
+        #[cfg(not(target_os = "macos"))]
+        let builder = TrayIconBuilder::new().with_icon(icon());
+        let icon = builder
             .with_tooltip("Sensei")
             .with_menu(Box::new(menu.clone()))
             .build()?;

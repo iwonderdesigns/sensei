@@ -127,6 +127,7 @@ impl App {
             return;
         }
         let (path, body) = match self.session["state"].as_str() {
+            Some("idle") if self.session["available"] == false => return,
             Some("idle") => (START, json!({"source":source})),
             Some("recording" | "starting") => (STOP, json!({"id":self.session["id"]})),
             Some("finalizing") => return,
@@ -141,6 +142,7 @@ impl App {
         let seconds = v["seconds"].as_u64().unwrap_or_default();
         let time = format!("● {:02}:{:02}", seconds / 60, seconds % 60);
         let (label, timer, enabled) = match v["state"].as_str() {
+            Some("idle") if v["available"] == false => ("Recording unavailable", "", false),
             Some("idle") => (
                 match v["outcome"].as_str() {
                     Some("failed") if v["error"].is_null() => {
@@ -161,7 +163,7 @@ impl App {
             label,
             timer,
             enabled,
-            v["state"] == "idle",
+            v["state"] == "idle" && enabled,
             v["error"].as_str(),
         );
         if v["state"] != "idle" {
@@ -436,7 +438,7 @@ fn main() -> eframe::Result {
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
         Err(e) => return Err(eframe::Error::AppCreation(Box::new(e))),
     };
-    let mut options = eframe::NativeOptions {
+    let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../icons/window.png"))
@@ -450,14 +452,16 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     #[cfg(target_os = "macos")]
-    {
+    let options = {
+        let mut options = options;
         options.event_loop_builder = Some(Box::new(|builder| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder
                 .with_activation_policy(ActivationPolicy::Accessory)
                 .with_activate_ignoring_other_apps(false);
         }));
-    }
+        options
+    };
     eframe::run_native(
         "Sensei",
         options,
@@ -466,9 +470,7 @@ fn main() -> eframe::Result {
             let tx = Sender(tx, cc.egui_ctx.clone());
             let tray = tray::Tray::new(tx.clone())?;
             let mac = cfg!(target_os = "macos");
-            if mac {
-                tx.request(STATUS, Value::Null)
-            }
+            tx.request(STATUS, Value::Null);
             Ok(Box::new(App {
                 tx,
                 rx,
@@ -482,7 +484,7 @@ fn main() -> eframe::Result {
                 destination: String::new(),
                 loading: false,
                 session: Value::Null,
-                pending: mac,
+                pending: true,
                 stop_after_poll: None,
                 poll: None,
             }))

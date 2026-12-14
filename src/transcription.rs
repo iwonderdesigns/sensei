@@ -142,6 +142,9 @@ impl Drop for Live {
     }
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
+mod whisper;
+
 #[cfg(not(macos_transcription))]
 mod native {
     use super::*;
@@ -149,14 +152,19 @@ mod native {
     pub const UNAVAILABLE: &str = if cfg!(target_os = "macos") {
         "This build does not include Apple transcription"
     } else {
-        "Requires a supported Mac with macOS 26 or later"
+        "Live transcription requires Apple Speech. Transcribe the saved WAV with Whisper."
     };
 
     pub fn run(
-        _: Option<PathBuf>,
+        _path: Option<PathBuf>,
         _: Option<LiveReader>,
-        _: &Mutex<Option<String>>,
+        _update: &Mutex<Option<String>>,
     ) -> Result<Vec<Segment>> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            super::whisper::run(_path, _update)
+        }
+        #[cfg(target_os = "macos")]
         bail!("{UNAVAILABLE}")
     }
 }

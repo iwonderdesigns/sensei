@@ -3,7 +3,7 @@ name = "sensei"
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Record audio on macOS, use files and text stored in 1Password, and keep markdown notes in Notion"
+description = "Record audio, use files and text stored in 1Password, and keep markdown notes in Notion"
 
 [dependencies]
 sha2 = "0.10"
@@ -65,6 +65,7 @@ libc = "0.2"
 tar = { version = "0.4", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+cpal = "0.18.2"
 windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_System_Pipes"] }
 keyring = { version = "3.6", features = ["windows-native"] }
 

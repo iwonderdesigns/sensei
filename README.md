@@ -4,11 +4,11 @@
 
 Help and screenshots: [sensei.iwonderdesigns.com](https://sensei.iwonderdesigns.com).
 
-Sensei is a Rust CLI and full-screen terminal workspace with an optional [macOS menu bar companion](desktop/README.md).
+Sensei is a Rust CLI and full-screen terminal workspace with an optional [desktop companion](desktop/README.md).
 
-- **[Recording](#recording)** captures macOS system playback, microphone input, or
-  both into one WAV file, and transcribes it on your Mac. No account, cloud
-  service, or virtual audio driver is required.
+- **[Recording](#recording)** captures system playback, microphone input, or
+  both into one WAV file. Transcription runs locally with Apple Speech on macOS
+  or an optional Whisper installation on Windows and Linux.
 - **[Secrets](#secrets)** keeps files, folders, and text in 1Password, so your other
   computers can use them.
 - **[Notes](#notes)** keeps markdown notes in Notion and only shows notes in the
@@ -16,7 +16,7 @@ Sensei is a Rust CLI and full-screen terminal workspace with an optional [macOS 
 - **[Agent memory](#agent-memory)** gives MCP clients a local, encrypted store
   for preferences and project decisions, with semantic search.
 
-Recording works on macOS only. Secrets and notes work on macOS and Linux, and are
+Recording on Windows and Linux is experimental. Secrets and notes work on macOS and Linux, and are
 built but less tested on Windows.
 
 ## Install on macOS
@@ -47,8 +47,15 @@ For a Homebrew installation, use `sensei update` to upgrade both together.
 
 To record:
 
-- macOS 15 or newer, with a logged-in desktop and an available display.
-- System capture permission, plus microphone permission when recording input.
+- **macOS 15+** needs an active display and system capture permission.
+- **Windows** uses WASAPI loopback for the default playback device. Allow
+  microphone access for desktop apps to record your voice. Only the front
+  left and right channels are recorded from surround devices.
+- **Linux** needs a running PulseAudio or PipeWire-Pulse session with
+  `pactl` and `parec` on PATH (on Debian or Ubuntu, install
+  `pulseaudio-utils`). System capture uses the default sink’s monitor.
+- Grant microphone access for input. Use `sensei devices` to list input IDs.
+  Restart capture after changing the default playback device.
 
 To use secrets:
 
@@ -347,24 +354,35 @@ capture starts or a pending stop can finish.
 
 ### Transcription
 
-Select a saved or imported WAV and press `t` to transcribe it with Apple's
-on-device Speech framework. When it finishes, press `t` again to open the
+On Windows and Linux, install a recent [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+build with `whisper-cli` on PATH. Download a compatible GGML model and set
+`SENSEI_WHISPER_MODEL` to its full path before starting Sensei. For example,
+
+```sh
+export SENSEI_WHISPER_MODEL="$HOME/models/ggml-base.bin"
+```
+
+In PowerShell, use `$env:SENSEI_WHISPER_MODEL = "$HOME\models\ggml-base.bin"`.
+The CLI writes timestamped JSON to a temporary directory that Sensei removes
+after import. No model is downloaded automatically.
+
+Select a saved or imported WAV and press `t` to transcribe it. When it finishes, press `t` again to open the
 timestamped transcript. Use the arrow keys or PgUp/PgDn to scroll. Press `c`
 to copy the entire timestamped transcript to the system clipboard, or `p` to
 copy its plain-text note. Each transcript has a note in the encrypted catalog,
 linked to the recording. Existing transcripts get notes automatically on upgrade.
 
-Live transcription is off by default. In the new-recording source picker
+Live transcription is available only on macOS and is off by default. In the new-recording source picker
 (`n`), press `t` before starting to enable it for that recording. The preview
 updates during capture, and the finalized transcript is saved with the
 recording. If transcription fails, you can try again on the saved WAV.
 
-Transcription needs macOS 26 or later, a supported Mac, and an Apple speech
+Apple Speech needs macOS 26 or later, a supported Mac, and an Apple speech
 model for your preferred system language. The first request may download that
 model; audio is processed on-device. Sensei shows why the action is disabled
 when Apple transcription is unavailable. Saved transcripts remain readable
 without the service. Builds made with a macOS SDK older than 26 disable
-transcription.
+Apple Speech.
 
 ### Recordings folder
 
@@ -474,10 +492,9 @@ securely. Export refuses to overwrite an existing file. On headless Linux,
 you can use the contents of the export file as `SENSEI_CATALOG_KEY` instead
 of importing it into a credential store.
 
-The library and metadata editor are cross-platform. Starting audio capture still
-requires macOS 15 or newer; Linux and Windows report an unsupported-platform
-error without closing the workspace. Moving audio to Trash currently requires
-macOS; removing a missing file's catalog entry works on every platform.
+The library and metadata editor are cross-platform. Moving audio to Trash
+currently requires macOS. Removing a missing file’s catalog entry works on
+every platform.
 
 ### CLI capture
 
@@ -498,7 +515,7 @@ sensei record --output session.wav --overwrite
 - Default filename: `sensei-YYYY-MM-DD-HHMMSS.wav`, using your local time,
   in the [recordings folder](#recordings-folder).
 - `--name` sets an optional catalog display name without changing the file name.
-- `--live-transcription` opts into transcription for this capture. Preview text
+- On supported Macs, `--live-transcription` opts into transcription for this capture. Preview text
   goes to interactive stderr; open the recording in the workspace to view the
   saved transcript.
 - Timestamp collisions get a numeric suffix, never overwrite another recording.
@@ -511,7 +528,8 @@ sensei record --output session.wav --overwrite
   Single-source recordings use full gain. Mono microphones are duplicated into
   stereo; hardware sample rates are converted to 48 kHz with a streaming sinc
   resampler.
-- Samples are aligned using native host-clock timestamps, not callback arrival.
+- macOS and Windows use native capture timestamps. Linux estimates timing
+  from PCM frame counts and arrival times, so device latency can affect sync.
   A short look-ahead buffer lets the two sources arrive at different times.
 - Device disconnection, stream errors, and processing overload stop recording
   with a nonzero exit code. When possible, already-recorded audio is finalized

@@ -29,7 +29,7 @@ pub(super) fn run() -> Result<()> {
     let server = Server::open()?;
     if path.ends_with("/status") {
         if server.idle()? {
-            println!("{}", json!({"state":"idle"}));
+            println!("{}", super::recordings::Recording::default().status());
             return Ok(());
         }
     } else {

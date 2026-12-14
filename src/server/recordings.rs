@@ -36,7 +36,11 @@ fn failure_reason(error: &anyhow::Error) -> &'static str {
         .contains("microphone permission")
         || message.starts_with("Microphone access")
     {
-        "Check Microphone access in macOS Privacy & Security."
+        if cfg!(target_os = "macos") {
+            "Check Microphone access in macOS Privacy & Security."
+        } else {
+            "Check microphone access and the selected device."
+        }
     } else if message.starts_with("Another Sensei recording") {
         "Another Sensei recording is active."
     } else if message.starts_with("Cannot write") || message.starts_with("Cannot create /") {
@@ -51,7 +55,14 @@ fn failure_reason(error: &anyhow::Error) -> &'static str {
 impl Recording {
     pub fn status(&self) -> Value {
         match &self.active {
-            None => json!({"state":"idle","outcome":self.outcome,"error":self.error}),
+            None => {
+                let available = crate::backend::available();
+                let error = self.error.or_else(|| {
+                    (!available)
+                        .then_some("Recording unavailable. On Linux install pactl and parec.")
+                });
+                json!({"state":"idle","available":available,"outcome":self.outcome,"error":error})
+            }
             Some(s) => {
                 json!({"state":if s.stop.load(Ordering::Acquire) {"finalizing"} else if s.started {"recording"} else {"starting"},
                 "id":s.id,"seconds":s.seconds})
@@ -79,7 +90,7 @@ impl Recording {
         shutdown: Arc<AtomicBool>,
         body: Value,
     ) -> Result<Value> {
-        ensure!(cfg!(target_os = "macos"), "Capture unavailable");
+        ensure!(crate::backend::available(), "Capture unavailable");
         let source = match body["source"].as_str() {
             Some("mic") => Source::Mic,
             Some("system") => Source::System,

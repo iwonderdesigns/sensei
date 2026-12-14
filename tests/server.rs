@@ -89,7 +89,9 @@ fn desktop_bridge_limits_operations_and_probes_without_startup() {
             .success()
             .then(|| serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap())
     };
-    assert_eq!(bridge("/v1/recordings/status").unwrap()["state"], "idle");
+    let idle = bridge("/v1/recordings/status").unwrap();
+    assert_eq!(idle["state"], "idle");
+    assert_eq!(idle["available"], sensei::backend::available());
     assert!(
         String::from_utf8(cli().arg("status").output().unwrap().stdout)
             .unwrap()
@@ -104,5 +106,7 @@ fn desktop_bridge_limits_operations_and_probes_without_startup() {
     assert_eq!(notes.unwrap()["ids"], serde_json::json!([]));
     assert!(blocked.is_none());
     assert!(invalid.is_none());
-    assert_eq!(status.unwrap()["state"], "idle");
+    let status = status.unwrap();
+    assert_eq!(status["state"], "idle");
+    assert_eq!(status["available"], idle["available"]);
 }
