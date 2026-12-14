@@ -54,17 +54,16 @@ impl Op {
 
 impl Runner for Op {
     fn run(&self, input: Option<Input>, args: &[&str]) -> Result<Zeroizing<Vec<u8>>> {
-        let output =
-            process::run(&self.program, args, input, &self.control).map_err(|error| match error
-                .downcast_ref::<io::Error>()
-                .map(io::Error::kind)
-            {
+        // 1Password desktop scopes CLI authorization to the terminal session.
+        let output = process::run_in_session(&self.program, args, input, &self.control).map_err(
+            |error| match error.downcast_ref::<io::Error>().map(io::Error::kind) {
                 Some(io::ErrorKind::NotFound) => anyhow!(
                     "{} was not found; install the 1Password CLI from {INSTALL_URL}",
                     self.program.display()
                 ),
                 _ => error,
-            })?;
+            },
+        )?;
         if output.status.success() {
             return Ok(output.stdout);
         }
@@ -772,6 +771,28 @@ fn choose_vault(
 mod tests {
     use super::*;
     use std::{collections::HashMap, sync::Mutex};
+
+    #[cfg(unix)]
+    #[test]
+    fn op_preserves_the_controlling_terminal() {
+        if std::fs::File::open("/dev/tty").is_err() {
+            return;
+        }
+        let op = Op {
+            program: "sh".into(),
+            control: Control::default(),
+        };
+        for _ in 0..2 {
+            op.run(
+                None,
+                &[
+                    "-c",
+                    "exec 3</dev/tty && test ! -t 0 && test ! -t 1 && test ! -t 2",
+                ],
+            )
+            .unwrap();
+        }
+    }
 
     /// Records calls and answers by the first two arguments.
     #[derive(Default)]

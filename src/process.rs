@@ -74,10 +74,9 @@ pub fn run(
     input: Option<Input>,
     control: &Control,
 ) -> Result<Output> {
-    if control.is_cancelled() {
-        return Err(Cancelled.into());
-    }
-    let mut command = Command::new(program);
+    let command = Command::new(program);
+    #[cfg(unix)]
+    let mut command = command;
     // Providers can bypass redirected streams by opening /dev/tty or the
     // Windows console directly. Never let a prompt take over Sensei's UI.
     #[cfg(unix)]
@@ -92,6 +91,29 @@ pub fn run(
                 Ok(())
             });
         }
+    }
+    run_command(command, args, input, control)
+}
+
+/// Keep the controlling terminal for tools that identify an authorization
+/// session by its tty. Standard streams still use pipes or the null device.
+pub(crate) fn run_in_session(
+    program: &OsStr,
+    args: &[&str],
+    input: Option<Input>,
+    control: &Control,
+) -> Result<Output> {
+    run_command(Command::new(program), args, input, control)
+}
+
+fn run_command(
+    mut command: Command,
+    args: &[&str],
+    input: Option<Input>,
+    control: &Control,
+) -> Result<Output> {
+    if control.is_cancelled() {
+        return Err(Cancelled.into());
     }
     #[cfg(windows)]
     {
