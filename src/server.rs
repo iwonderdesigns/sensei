@@ -4,6 +4,7 @@ mod http;
 mod recordings;
 mod transport;
 use crate::catalog::{Catalog, knowledge};
+use crate::cli::VERSION;
 use anyhow::{Context, Result, ensure};
 use fs4::FileExt;
 use serde_json::Value;
@@ -78,7 +79,14 @@ impl Command {
                     let status =
                         runtime()?.block_on(http::call(&server, "/v1/status", Value::Null))?;
                     ensure!(status["pid"] == pid, "Server identity changed");
-                    println!("Sensei server running (PID {pid})");
+                    let version = status["version"].as_str();
+                    println!(
+                        "Sensei server running (PID {pid}, version {})",
+                        version.unwrap_or("unknown")
+                    );
+                    if let Some(message) = version_warning(version, VERSION) {
+                        eprintln!("warning: {message}");
+                    }
                 } else {
                     println!("Sensei server starting");
                 }
@@ -104,6 +112,69 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?)
+}
+
+// git describe counts commits *after* a tag, unlike a SemVer prerelease.
+fn version_key(raw: &str) -> Option<(semver::Version, u64)> {
+    let raw = raw.strip_prefix('v').unwrap_or(raw);
+    let (base, distance) = raw
+        .rsplit_once("-g")
+        .filter(|(_, hash)| !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(|(prefix, _)| prefix.rsplit_once('-'))
+        .and_then(|(tag, count)| Some((tag, count.parse().ok()?)))
+        .unwrap_or((raw, 0));
+    let mut version = semver::Version::parse(base).ok()?;
+    version.build = semver::BuildMetadata::EMPTY;
+    Some((version, distance))
+}
+
+fn version_warning(server: Option<&str>, client: &str) -> Option<String> {
+    let reason = match server {
+        None => "This server predates version reporting.".to_owned(),
+        Some(version) => {
+            if version_key(version)? >= version_key(client)? {
+                return None;
+            }
+            format!("Server {version} is older than Sensei {client}.")
+        }
+    };
+    Some(format!(
+        "{reason} Run `sensei server restart` to update it."
+    ))
+}
+
+/// Best-effort startup check. Never start a server just to check its version.
+pub fn startup_warning() -> Option<&'static str> {
+    static WARNING: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    WARNING
+        .get_or_init(|| {
+            let mut pid_path = Catalog::default_path().ok()?.into_os_string();
+            pid_path.push(".server.pid");
+            if !std::path::Path::new(&pid_path).exists() {
+                return None;
+            }
+            let server = Server::open().ok()?;
+            if server.idle().ok()? {
+                return None;
+            }
+            let pid = server.pid()?;
+            let status = runtime()
+                .ok()?
+                .block_on(async {
+                    tokio::time::timeout(
+                        Duration::from_millis(300),
+                        http::call(&server, "/v1/status", Value::Null),
+                    )
+                    .await
+                })
+                .ok()?
+                .ok()?;
+            if status["pid"] != pid {
+                return None;
+            }
+            version_warning(status["version"].as_str(), VERSION)
+        })
+        .as_deref()
 }
 
 pub(crate) fn running() -> Result<bool> {
@@ -307,4 +378,25 @@ fn prevent_stdio_inheritance() -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_warning;
+
+    #[test]
+    fn warns_for_older_and_legacy_servers() {
+        assert!(version_warning(Some("v0.10.0"), "v0.10.0-3-gabc").is_some());
+        assert!(version_warning(Some("v0.10.0-3-gabc"), "v0.10.0").is_none());
+        for version in [None, Some("v0.9.9"), Some("0.10.0-rc.1")] {
+            assert!(
+                version_warning(version, "v0.10.0")
+                    .unwrap()
+                    .contains("sensei server restart")
+            );
+        }
+        for version in ["0.10.0", "v0.10.0+build", "v0.11.0", "unknown"] {
+            assert!(version_warning(Some(version), "v0.10.0").is_none());
+        }
+    }
 }

@@ -52,7 +52,7 @@ impl Backend {
     fn dispatch(&self, path: &str, body: Value) -> Result<Value> {
         match path {
             "/v1/status" => Ok(
-                json!({"pid":std::process::id(),"notes":true,"recording":crate::backend::available()}),
+                json!({"pid":std::process::id(),"version":crate::cli::VERSION,"notes":true,"recording":crate::backend::available()}),
             ),
             "/v1/server/stop" => self.recording.lock().unwrap().shutdown(&self.stop),
             "/v1/notes/destinations" => {

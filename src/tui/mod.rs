@@ -62,6 +62,7 @@ fn restore_terminal() {
 /// The open features and which one is selected. It alone decides when the
 /// workspace may close, so a feature cannot abandon another's running work.
 struct Workspace {
+    server_warning: Option<widgets::Notice>,
     features: Vec<Box<dyn Feature>>,
     selected: usize,
     exit: bool,
@@ -72,12 +73,19 @@ struct Workspace {
 impl Workspace {
     fn new(features: Vec<Box<dyn Feature>>) -> Self {
         Self {
+            server_warning: None,
             features,
             selected: 0,
             exit: false,
             tabs: mouse::ListHit::default(),
             body: Rect::ZERO,
         }
+    }
+
+    fn footer_notice(&self) -> Option<&widgets::Notice> {
+        self.active()
+            .footer_notice()
+            .or(self.server_warning.as_ref())
     }
 
     fn active(&self) -> &dyn Feature {
@@ -136,6 +144,7 @@ impl Workspace {
     fn event(&mut self, event: Event) -> Result<()> {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
+                self.server_warning = None;
                 let count = self.features.len();
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
                     self.request_quit();
@@ -210,6 +219,8 @@ fn run_on(
         feature::deferred("Memory", memory::open),
         feature::deferred("Settings", settings::open),
     ]);
+    workspace.server_warning = crate::server::startup_warning()
+        .map(|message| widgets::Notice::new(widgets::Tone::Warning, message));
     workspace.select(selected);
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -258,10 +269,8 @@ fn draw(frame: &mut Frame, workspace: &mut Workspace) {
         return;
     }
     let content_width = area.width.saturating_sub(4);
-    let notice_height = workspace
-        .active()
-        .footer_notice()
-        .map_or(0, |notice| notice.height(content_width));
+    let notice = workspace.footer_notice();
+    let notice_height = notice.map_or(0, |notice| notice.height(content_width));
     let [header, _, body, footer] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(1),
@@ -273,7 +282,7 @@ fn draw(frame: &mut Frame, workspace: &mut Workspace) {
     workspace.body = body.inner(Margin::new(2, 0));
     let body = workspace.body;
     workspace.active_mut().draw(frame, body);
-    draw_footer(frame, footer, workspace.active());
+    draw_footer(frame, footer, workspace);
 }
 
 fn draw_header(frame: &mut Frame, area: Rect, workspace: &mut Workspace) {
@@ -355,7 +364,8 @@ fn header_status(workspace: &Workspace, columns: usize) -> Line<'static> {
     line
 }
 
-fn draw_footer(frame: &mut Frame, area: Rect, feature: &dyn Feature) {
+fn draw_footer(frame: &mut Frame, area: Rect, workspace: &Workspace) {
+    let feature = workspace.active();
     let block = Block::new()
         .borders(Borders::TOP)
         .border_style(theme().border())
@@ -364,7 +374,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, feature: &dyn Feature) {
     frame.render_widget(block, area);
     let [notice_area, hints_area] =
         Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(inner);
-    if let Some(notice) = feature.footer_notice() {
+    if let Some(notice) = workspace.footer_notice() {
         frame.render_widget(
             Paragraph::new(notice.line()).wrap(Wrap { trim: false }),
             notice_area,

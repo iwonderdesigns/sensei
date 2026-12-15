@@ -8,6 +8,13 @@ use sensei::{
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     configure_model_cache();
+    if !matches!(
+        cli.command,
+        None | Some(Command::Tui | Command::Server { .. })
+    ) && let Some(message) = sensei::server::startup_warning()
+    {
+        eprintln!("warning: {message}");
+    }
     let result = match cli.command {
         None | Some(Command::Tui) => sensei::tui::run(),
         Some(Command::Tray { command: None }) => launch_tray(),

@@ -121,6 +121,8 @@ fn concurrent_adapters_share_a_server_with_the_cli() {
         first
     });
     assert!(pid.contains("running"));
+    let version = option_env!("SENSEI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+    assert!(pid.contains(&format!("version {version})")), "{pid}");
     assert!(
         cli(&["memory", "index", "configure", "--interval", "30m"])
             .status()

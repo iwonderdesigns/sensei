@@ -257,9 +257,13 @@ search, and index status, configuration and sync.
 | Command | Behavior |
 | --- | --- |
 | `sensei server run` | Run in the foreground until Ctrl+C or a stop request. |
-| `sensei server status` | Show whether the server is running and its process ID. |
+| `sensei server status` | Show the running server’s process ID and version. |
 | `sensei server stop` | Ask the server to stop after the current source finishes. |
 | `sensei server restart` | Stop the current server, if any, and launch a background server. |
+
+Sensei warns at startup if the running server is older than the CLI or
+predates version reporting. Run `sensei server restart` when ready to
+switch to the installed version. Restart older MCP clients separately.
 
 Stop and restart wait up to 30 seconds for shutdown. If a sync takes longer,
 the stop request remains pending. Check status before restarting.
