@@ -371,11 +371,11 @@ left-click a list item to select it. In a picker, press Enter to confirm the sel
 | n | Choose sources; Tab to set an optional name; Enter (or 1–3 on sources) starts recording |
 | e | Rename the selected recording (display name only) |
 | d / Delete | Confirm moving selected audio to Trash and removing its catalog entry and metadata |
-| s | Stop capture and finalize the WAV |
+| s | Create or view a summary when idle. During capture, stop and finalize the WAV |
 | x | Dismiss a recording failure banner |
 | a | Add or update a custom metadata key/value pair on the selected recording |
 | t | Transcribe the selected WAV or view its saved transcript |
-| c | Copy the full timestamped transcript while viewing it |
+| c | Copy the open transcript or summary |
 | p | Copy the transcript note without timestamps while viewing it |
 | i | Import a WAV by path (no copy or move) |
 | r | Refresh library: discover recordings in the recordings folder |
@@ -425,6 +425,17 @@ timestamped transcript. Use the arrow keys or PgUp/PgDn to scroll. Press `c`
 to copy the entire timestamped transcript to the system clipboard, or `p` to
 copy its plain-text note. Each transcript has a note in the encrypted catalog,
 linked to the recording. Existing transcripts get notes automatically on upgrade.
+
+When capture is idle, press `s` on a transcribed recording. The first time,
+press `y` to send its text to the agent shown in the confirmation.
+In **Settings → Agents → Summarize transcripts**, press Space to cycle
+through enabled agents or **Use default**. Changes save immediately.
+The agent may use a cloud service. Sensei saves the
+summary in the encrypted catalog and automatically creates a separate note
+in your default Notes connection if available. Without a connection, or if
+the copy fails, the summary stays local. Press `s` again to read it without
+calling the agent or creating another note. Replacing the transcript or
+deleting the recording removes the local summary. External copies remain.
 
 Live transcription is available only on macOS and is off by default. In the new-recording source picker
 (`n`), press `t` before starting to enable it for that recording. The preview

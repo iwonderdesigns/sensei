@@ -12,7 +12,7 @@ mod memories;
 pub use connections::{StoredConnection, StoredConnections};
 pub(crate) use memories::{MemoryEntry, MemoryHit, MemoryVersion};
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 pub struct Catalog(Connection);
 
@@ -199,6 +199,19 @@ impl Catalog {
         if version < 7 {
             transaction.execute_batch(include_str!("catalog/knowledge.sql"))?;
         }
+        if version < 8 {
+            transaction.execute_batch(
+                "CREATE TABLE IF NOT EXISTS record_summaries (
+                    recording_id INTEGER PRIMARY KEY REFERENCES record_recordings(id) ON DELETE CASCADE,
+                    note_id INTEGER UNIQUE NOT NULL REFERENCES notes_entries(id)
+                 );
+                 CREATE TRIGGER IF NOT EXISTS record_delete_summary AFTER DELETE ON record_summaries
+                 BEGIN
+                    DELETE FROM notes_entries WHERE id = OLD.note_id;
+                 END;
+                 PRAGMA user_version = 8;",
+            )?;
+        }
         transaction.commit()?;
         Ok(Self(connection))
     }
@@ -360,6 +373,36 @@ impl Catalog {
             .optional()?)
     }
 
+    pub fn summary_note(&self, id: i64) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT body FROM record_summaries JOIN notes_entries ON notes_entries.id = note_id
+             WHERE recording_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn save_summary(&mut self, id: i64, transcript: &str, body: &str) -> Result<()> {
+        ensure!(!body.trim().is_empty(), "Agent returned an empty summary");
+        let tx = self.0.transaction()?;
+        let note: i64 = tx.query_row(
+            "INSERT INTO notes_entries(body) VALUES (?1) RETURNING id",
+            [body.trim()],
+            |row| row.get(0),
+        )?;
+        ensure!(tx.execute(
+            "INSERT INTO record_summaries(recording_id, note_id)
+             SELECT ?1, ?2 FROM record_recordings JOIN notes_entries
+             ON notes_entries.id = transcript_note_id WHERE record_recordings.id = ?1 AND body = ?3",
+            params![id, note, transcript]
+        )? == 1, "Recording removed or transcript changed");
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn save_transcript(&mut self, id: i64, segments: &[Segment]) -> Result<()> {
         ensure!(!segments.is_empty(), "No speech detected");
         let transaction = self.0.transaction()?;
@@ -383,6 +426,7 @@ impl Catalog {
             }
         }
         Self::write_transcript_note(&transaction, id)?;
+        transaction.execute("DELETE FROM record_summaries WHERE recording_id = ?1", [id])?;
         transaction.commit()?;
         Ok(())
     }
@@ -549,6 +593,19 @@ mod tests {
             catalog.transcript_note(id).unwrap().as_deref(),
             Some("Bonjour !")
         );
+        assert!(catalog.save_summary(id, "old text", "Stale").is_err());
+        assert!(catalog.save_summary(id, "Bonjour !", " ").is_err());
+        catalog.save_summary(id, "Bonjour !", "Greeting").unwrap();
+        assert_eq!(
+            catalog.summary_note(id).unwrap().as_deref(),
+            Some("Greeting")
+        );
+        assert!(catalog.save_summary(id, "Bonjour !", "Duplicate").is_err());
+        let mut replacement = catalog.transcript(id).unwrap();
+        replacement[0].text = "Bye".into();
+        catalog.save_transcript(id, &replacement).unwrap();
+        assert!(catalog.summary_note(id).unwrap().is_none());
+        catalog.save_summary(id, "Bye", "Farewell").unwrap();
         let new_id = catalog
             .captured(&path, Utc::now(), "system", false, None)
             .unwrap();

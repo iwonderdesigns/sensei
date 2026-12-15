@@ -77,6 +77,15 @@ fn connect(id: Option<&str>) -> Result<Option<Connection>> {
     })))
 }
 
+/// Return false when there is no ready default destination.
+pub(super) fn create_summary(title: &str, body: &str, control: Control) -> Result<bool> {
+    let Some(Connection::Book(book)) = connect(None)? else {
+        return Ok(false);
+    };
+    (book.open)(control)?.create(title, body)?;
+    Ok(true)
+}
+
 enum State {
     Idle,
     NotSetUp,

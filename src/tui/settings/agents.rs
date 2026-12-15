@@ -37,6 +37,7 @@ impl Agents {
             } else {
                 anyhow::ensure!(
                     next.rename.as_deref() != Some(p.name)
+                        && next.summarize.as_deref() != Some(p.name)
                         && !matches!(&next.default,Some(Agent::Named(n)) if n==p.name),
                     "Change the assignment before disabling this agent."
                 );
@@ -65,8 +66,10 @@ impl Agents {
                     None => cycle(None),
                 }
                 .map(Agent::Named);
-            } else {
+            } else if self.selected == self.installed.len() + 1 {
                 next.rename = cycle(next.rename.as_deref());
+            } else {
+                next.summarize = cycle(next.summarize.as_deref());
             }
         }
         anyhow::ensure!(next != self.prefs, "Enable an installed agent first.");
@@ -79,7 +82,7 @@ impl Agents {
         self.notice.clear();
         match key {
             KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Down => self.selected = (self.selected + 1).min(self.installed.len() + 1),
+            KeyCode::Down => self.selected = (self.selected + 1).min(self.installed.len() + 2),
             KeyCode::Enter | KeyCode::Char(' ') => {
                 self.notice = match self.change() {
                     Ok(()) => "Saved".into(),
@@ -105,10 +108,12 @@ impl Agents {
             Some(Agent::Command(_)) => "Custom command".into(),
             None => "None".into(),
         };
-        let rename = self.prefs.rename.as_ref().map_or_else(
-            || format!("Use default ({default})"),
-            |name| self.label(name),
-        );
+        let assignment = |choice: Option<&str>| {
+            choice.map_or_else(
+                || format!("Use default ({default})"),
+                |name| self.label(name),
+            )
+        };
         let heading = if sidebar {
             "Agents   → Open"
         } else {
@@ -129,7 +134,20 @@ impl Agents {
         rows.push((Some(n), format!("Default   {default}")));
         rows.push((None, "".into()));
         rows.push((None, "Interactions".into()));
-        rows.push((Some(n + 1), format!("Rename secrets   {rename}")));
+        rows.push((
+            Some(n + 1),
+            format!(
+                "Rename secrets   {}",
+                assignment(self.prefs.rename.as_deref())
+            ),
+        ));
+        rows.push((
+            Some(n + 2),
+            format!(
+                "Summarize transcripts   {}",
+                assignment(self.prefs.summarize.as_deref())
+            ),
+        ));
         let cursor = rows
             .iter()
             .position(|(i, _)| *i == Some(self.selected))
@@ -211,6 +229,36 @@ mod tests {
     }
 
     #[test]
+    fn summaries_can_override_and_return_to_the_default() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("config.toml");
+        let mut page = Agents {
+            prefs: Preferences::load(&path)?,
+            path: path.clone(),
+            installed: PRESETS[..3].iter().collect(),
+            selected: 3,
+            notice: String::new(),
+        };
+        let summary = || Preferences::load(&path)?.for_summary();
+        let named = |i: usize| Some(Agent::Named(PRESETS[i].name.into()));
+        page.key(KeyCode::Enter);
+        assert_eq!(summary()?, named(0));
+        page.click(1);
+        page.click(4);
+        page.key(KeyCode::Down);
+        page.key(KeyCode::Char(' '));
+        page.key(KeyCode::Enter);
+        assert_eq!(summary()?, named(2));
+        assert_eq!(Preferences::load(&path)?.for_rename()?, named(0));
+        page.click(2);
+        assert_eq!(Preferences::load(&path)?.disabled, vec![PRESETS[1].name]);
+        page.click(5);
+        assert_eq!(Preferences::load(&path)?.summarize, None);
+        assert_eq!(summary()?, named(0));
+        Ok(())
+    }
+
+    #[test]
     fn empty_page_renders_and_handles_input() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("config.toml");
@@ -228,7 +276,7 @@ mod tests {
             let mut term = Terminal::new(ratatui::backend::TestBackend::new(width, 14))?;
             let mut targets = vec![];
             term.draw(|f| page.draw(f, f.area(), false, &mut targets))?;
-            assert_eq!(targets.len(), 2);
+            assert_eq!(targets.len(), 3);
         }
         Ok(())
     }

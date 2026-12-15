@@ -165,6 +165,7 @@ fn save_to(path: &Path, agent: Option<&Agent>) -> Result<()> {
             .and_then(Item::as_table_like_mut)
         {
             table.remove("rename");
+            table.remove("summarize");
         } else if !document.contains_key("agent") {
             return Ok(());
         }
@@ -208,6 +209,7 @@ fn set_default(document: &mut DocumentMut, path: &Path, agent: Option<&Agent>) -
 pub(crate) struct Preferences {
     pub default: Option<Agent>,
     pub rename: Option<String>,
+    pub summarize: Option<String>,
     pub disabled: Vec<String>,
 }
 
@@ -220,10 +222,16 @@ impl Preferences {
             .get("agent_preferences")
             .map(|v| v.as_table_like().context("Invalid agent preferences"))
             .transpose()?;
-        let rename = table
-            .and_then(|t| t.get("rename"))
-            .map(|v| v.as_str().map(String::from).context("Invalid rename agent"))
-            .transpose()?;
+        let assignment = |key: &str| {
+            table
+                .and_then(|t| t.get(key))
+                .map(|v| {
+                    v.as_str()
+                        .map(String::from)
+                        .with_context(|| format!("Invalid {key} agent"))
+                })
+                .transpose()
+        };
         let mut disabled = vec![];
         if let Some(list) = table.and_then(|t| t.get("disabled")) {
             for v in list.as_array().context("Invalid disabled agents")? {
@@ -232,7 +240,8 @@ impl Preferences {
         }
         Ok(Self {
             default: default_agent(doc, path)?,
-            rename,
+            rename: assignment("rename")?,
+            summarize: assignment("summarize")?,
             disabled,
         })
     }
@@ -245,17 +254,26 @@ impl Preferences {
         if self.default != previous.default {
             set_default(&mut doc, path, self.default.as_ref())?;
         }
-        if self.rename != previous.rename || self.disabled != previous.disabled {
+        if self.rename != previous.rename
+            || self.summarize != previous.summarize
+            || self.disabled != previous.disabled
+        {
             let table = doc
                 .entry("agent_preferences")
                 .or_insert_with(|| Item::Table(Table::new()))
                 .as_table_like_mut()
                 .context("Invalid agent preferences")?;
-            if self.rename != previous.rename {
-                if let Some(name) = &self.rename {
-                    table.insert("rename", value(name));
+            for (key, current, old) in [
+                ("rename", &self.rename, &previous.rename),
+                ("summarize", &self.summarize, &previous.summarize),
+            ] {
+                if current == old {
+                    continue;
+                }
+                if let Some(name) = current {
+                    table.insert(key, value(name));
                 } else {
-                    table.remove("rename");
+                    table.remove(key);
                 }
             }
             if self.disabled != previous.disabled {
@@ -264,8 +282,18 @@ impl Preferences {
         }
         write_document(path, &doc)
     }
-    pub fn for_rename(self) -> Result<Option<Agent>> {
-        let choice = self.rename.map(Agent::Named).or(self.default);
+    pub fn for_rename(&self) -> Result<Option<Agent>> {
+        self.resolve_assignment(self.rename.as_deref())
+    }
+
+    pub fn for_summary(&self) -> Result<Option<Agent>> {
+        self.resolve_assignment(self.summarize.as_deref())
+    }
+
+    fn resolve_assignment(&self, assignment: Option<&str>) -> Result<Option<Agent>> {
+        let choice = assignment
+            .map(|name| Agent::Named(name.into()))
+            .or_else(|| self.default.clone());
         if let Some(Agent::Named(name)) = &choice {
             ensure!(
                 !self.disabled.contains(name),
