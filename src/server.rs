@@ -72,7 +72,11 @@ impl Command {
             }
             Self::Desktop => desktop::run()?,
             Self::Run => server.serve()?,
-            Self::Status => {
+            Self::Status | Self::Restart => {
+                if matches!(self, Self::Restart) {
+                    server.stop()?;
+                    server.launch()?;
+                }
                 if server.idle()? {
                     println!("Sensei server stopped");
                 } else if let Some(pid) = server.pid() {
@@ -94,14 +98,6 @@ impl Command {
             Self::Stop => {
                 server.stop()?;
                 println!("Sensei server stopped");
-            }
-            Self::Restart => {
-                server.stop()?;
-                server.launch()?;
-                println!(
-                    "Sensei server running (PID {})",
-                    server.pid().context("Server stopped")?
-                );
             }
         }
         Ok(())
