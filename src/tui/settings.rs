@@ -32,7 +32,7 @@ fn request(db: &Option<Catalog>, command: Command) -> Result<State> {
     if let Some(db) = db {
         return command.execute(db, &mut crate::memory::local_embedder(), None);
     }
-    crate::server::index(command, true)
+    crate::server::index(command.with_vault_listings()?, true)
 }
 struct Settings {
     db: Option<Catalog>,
@@ -116,6 +116,7 @@ impl Settings {
                 Filter {
                     source: Some(r.kind.clone()),
                     connection: Some(r.conn.clone()),
+                    ..Default::default()
                 }
             };
             if k.eq_ignore_ascii_case(&'r') {

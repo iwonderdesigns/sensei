@@ -38,7 +38,13 @@ pub struct Filter {
     pub source: Option<String>,
     #[arg(long)]
     pub connection: Option<String>,
+    /// Vault metadata the requesting client listed, by connection.
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub vaults: HashMap<String, Vec<VaultEntry>>,
 }
+/// Item id, title, and category and tags of one vault item.
+pub type VaultEntry = (String, String, String);
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Row {
     pub kind: String,
@@ -48,6 +54,9 @@ pub struct Row {
     pub items: i64,
     pub chunks: i64,
     pub synced: i64,
+    /// Vault metadata listed by the client that requested this sync.
+    #[serde(skip)]
+    pub vault: Option<Vec<VaultEntry>>,
 }
 impl Row {
     pub fn label(&self) -> String {
@@ -81,6 +90,7 @@ FROM targets LEFT JOIN knowledge_jobs j USING(kind,conn) LEFT JOIN knowledge_sou
             items: r.get(4)?,
             chunks: r.get(5)?,
             synced: r.get(6)?,
+            vault: None,
         })
     })?
     .collect::<rusqlite::Result<_>>()?)
@@ -115,7 +125,7 @@ impl Command {
     pub fn run(self) -> Result<()> {
         let show = matches!(self, Self::Status);
         let state = if crate::server::running()? {
-            crate::server::index(self, false)?
+            crate::server::index(self.with_vault_listings()?, false)?
         } else {
             self.execute(
                 &Catalog::open_default()?,
@@ -144,6 +154,29 @@ impl Command {
         }
 
         Ok(())
+    }
+
+    /// List vaults in this process before handing a sync to the server.
+    ///
+    /// 1Password ties CLI authorization to the terminal `op` runs in. The
+    /// server has no terminal, so listing a vault there asks for
+    /// authorization on every sync. Only item metadata is sent.
+    pub(crate) fn with_vault_listings(mut self) -> Result<Self> {
+        let (Self::Sync(f) | Self::Rebuild(f)) = &mut self else {
+            return Ok(self);
+        };
+        if f.source.as_ref().is_some_and(|s| s != "secrets") {
+            return Ok(self);
+        }
+        let c = Catalog::open_default()?;
+        for r in rows(&c)?.into_iter().filter(|r| {
+            r.id != 0 && r.kind == "secrets" && f.connection.as_ref().is_none_or(|s| s == &r.conn)
+        }) {
+            let items = vault_metadata(vault_provider(&c, &r.conn)?.as_ref())
+                .with_context(|| format!("Cannot list {}", r.label()))?;
+            f.vaults.insert(r.conn, items);
+        }
+        Ok(self)
     }
 
     pub(crate) fn execute(
@@ -177,12 +210,17 @@ impl Command {
             Self::Sync(ref f) | Self::Rebuild(ref f) => {
                 let mut ok = true;
                 let mut found = false;
-                for r in rows(c)?.into_iter().filter(|r| {
+                for mut r in rows(c)?.into_iter().filter(|r| {
                     r.id != 0
                         && f.source.as_ref().is_none_or(|s| s == &r.kind)
                         && f.connection.as_ref().is_none_or(|s| s == &r.conn)
                 }) {
                     found = true;
+                    r.vault = f
+                        .vaults
+                        .get(&r.conn)
+                        .filter(|_| r.kind == "secrets")
+                        .cloned();
                     queue(c, r.id, matches!(self, Self::Rebuild(_)))?;
                     if let Some(tx) = pending {
                         tx.send(r)
@@ -280,6 +318,20 @@ fn notes_provider(c: &Catalog, conn: &str) -> Result<Box<dyn notes::provider::Pr
         Default::default(),
     )
 }
+fn vault_provider(c: &Catalog, conn: &str) -> Result<Box<dyn secrets::provider::Provider>> {
+    let a = c
+        .read_connections("secrets")?
+        .connections
+        .remove(conn)
+        .context("Missing connection")?;
+    secrets::open(
+        &secrets::config::Connection {
+            provider: a.provider,
+            settings: a.settings,
+        },
+        Default::default(),
+    )
+}
 #[derive(Default)]
 struct Part {
     body: String,
@@ -355,7 +407,7 @@ fn hash(text: &str) -> Vec<u8> {
 // Only listing metadata crosses into the indexing code.
 pub(crate) fn vault_metadata(
     provider: &dyn secrets::provider::Provider,
-) -> Result<Vec<(String, String, String)>> {
+) -> Result<Vec<VaultEntry>> {
     Ok(provider
         .list_items()?
         .into_iter()
@@ -466,19 +518,11 @@ fn sync(c: &Catalog, r: &Row, g: i64, embed: &mut memory::Embed) -> Result<()> {
             }
         }
         "secrets" => {
-            let a = c
-                .read_connections("secrets")?
-                .connections
-                .remove(&r.conn)
-                .context("Missing connection")?;
-            let provider = secrets::open(
-                &secrets::config::Connection {
-                    provider: a.provider,
-                    settings: a.settings,
-                },
-                Default::default(),
-            )?;
-            for (id, title, body) in vault_metadata(provider.as_ref())? {
+            let items = match &r.vault {
+                Some(items) => items.clone(),
+                None => vault_metadata(vault_provider(c, &r.conn)?.as_ref())?,
+            };
+            for (id, title, body) in items {
                 put(
                     id,
                     String::new(),
@@ -665,10 +709,32 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         Command::Sync(Filter {
             source: Some("secrets".into()),
-            connection: None,
+            ..Default::default()
         })
         .execute(&c, &mut embed, Some(&tx))?;
         assert_eq!(rx.try_recv()?.id, list[1].id);
+        Ok(())
+    }
+
+    #[test]
+    fn vault_sync_uses_the_requesting_clients_listing() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let c = Catalog::open_for_tests(&tmp.path().join("db"))?;
+        // The "fake" provider cannot be opened, so the sync must not list it here.
+        c.0.execute("INSERT INTO config_connections(kind,id,provider,is_default) VALUES('secrets','test','fake',1)",[])?;
+        toggle(&c, &rows(&c)?[1])?;
+        let mut embed: memory::Embed = Box::new(|_| Ok(vec![1.]));
+        Command::Sync(Filter {
+            source: Some("secrets".into()),
+            vaults: HashMap::from([(
+                "test".into(),
+                vec![("a".into(), "Router".into(), "Login wifi".into())],
+            )]),
+            ..Default::default()
+        })
+        .execute(&c, &mut embed, None)?;
+        let row = rows(&c)?.remove(1);
+        assert_eq!((row.state.as_str(), row.items), ("Ready", 1));
         Ok(())
     }
 
