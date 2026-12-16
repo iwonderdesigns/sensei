@@ -67,11 +67,12 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           cargo fmt --manifest-path desktop/Cargo.toml -- --check
-          for script in scripts/{build-candidate,package-desktop,publish-cask}.sh; do bash -n "$script"; done
+          for script in scripts/{build-candidate,package-desktop,publish-cask,release,bump-version}.sh; do bash -n "$script"; done
       - name: Validate
         env:
           HOST: ${{ steps.deps.outputs.host }}
         run: |
+          task version:check
           task fmt:check
           # Only the test copy of Sensei needs the temporary catalog key.
           # Keep dependencies identical to the explicit release target.

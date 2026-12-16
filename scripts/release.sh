@@ -67,22 +67,35 @@ else
 fi
 printf 'Next release: %s\n' "$next"
 
+# Write the release version into the checked-in files before validating, so the
+# checks build exactly what gets committed. Undo it if anything stops early.
+version_files=(Cargo.toml Cargo.lock desktop/Cargo.toml desktop/Cargo.lock macos/Info.plist desktop/Info.plist)
+restore_versions() { git checkout --quiet -- "${version_files[@]}"; }
+trap restore_versions EXIT
+bash scripts/bump-version.sh "$next"
+
 task check
 task release:check
 
 # Checks take time. Refuse to publish if the tree or remote changed meanwhile.
-assert_clean_main
+[[ -z $(git status --porcelain -- . "${version_files[@]/#/:!}") ]] ||
+  fail "working tree changed during validation; run the command again"
 [[ $(git rev-parse HEAD) == "$commit" ]] || fail "HEAD changed during validation; run the command again"
 fetch_main
 [[ $(latest_version) == "$latest" ]] || fail "release tags changed during validation; run the command again"
 
 if $dry_run; then
-  printf 'Dry run complete; no tag was created or pushed.\n'
+  printf 'Dry run complete; version files restored, nothing was committed, tagged, or pushed.\n'
   exit 0
 fi
 
+if [[ -n $(git status --porcelain -- "${version_files[@]}") ]]; then
+  git commit --quiet -m "Release $next" -- "${version_files[@]}"
+fi
+trap - EXIT
 git tag -a "$next" -m "Release $next"
-if ! GIT_TERMINAL_PROMPT=0 git push origin "refs/tags/$next"; then
-  fail "push failed; $next remains local. Inspect the remote before retrying: git push origin refs/tags/$next"
+# Push the version commit and its tag together so neither lands without the other.
+if ! GIT_TERMINAL_PROMPT=0 git push --atomic origin HEAD:refs/heads/main "refs/tags/$next"; then
+  fail "push failed; the release commit and $next remain local. Inspect the remote before retrying: git push --atomic origin HEAD:refs/heads/main refs/tags/$next"
 fi
 printf 'Pushed %s. GitHub Actions will build and publish the release.\n' "$next"

@@ -80,9 +80,20 @@ tasks:
       - task: build
       - ./target/release/sensei {{.CLI_ARGS}}
 
+  version:bump:
+    desc: Set every checked-in version (task version:bump -- 1.2.3)
+    cmds:
+      - bash scripts/bump-version.sh {{.CLI_ARGS}}
+
+  version:check:
+    desc: Check that every checked-in version agrees
+    cmds:
+      - bash scripts/bump-version.sh --check
+
   check:
     desc: Run formatting, lint, tests, and release build
     cmds:
+      - task: version:check
       - task: fmt:check
       - task: lint
       - task: test
