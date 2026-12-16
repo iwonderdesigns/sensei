@@ -19,8 +19,8 @@ export default function Home() {
       <section id="what">
         <h2>Open the workspace</h2>
         <p>Run <code>sensei</code> in your terminal. Press Tab to switch between
-          recordings, secrets in 1Password, and notes in Notion. Connect an MCP
-          client to search <a href="/memory">Agent memory</a>.</p>
+          recordings, secrets in 1Password, notes in Notion, saved memories, and settings.
+          Connect an MCP client to search <a href="/memory">Agent memory</a>.</p>
         <Term lines={["sensei"]} />
       </section>
 
@@ -30,8 +30,9 @@ export default function Home() {
           <a href="/recording">Recording</a>
         </h3>
         <p>
-          A library of WAVs, with names, metadata, and transcripts. Capture runs while you keep browsing.
-          Recording supports macOS 15 or newer and is experimental on Linux and Windows.
+          A library of WAVs, with names, metadata, transcripts, and agent-written summaries. Capture runs
+          while you keep browsing. Recording supports macOS 15 or newer and is experimental on Linux and
+          Windows.
         </p>
         <Shot
           src="/recording/library.png"
@@ -67,7 +68,11 @@ export default function Home() {
           Save a decision once and let another agent find it by meaning. Connect an MCP client,
           then choose which agents should look up relevant details before asking you again.
         </p>
-        <Term lines={["sensei memory setup --dry-run"]} />
+        <Shot
+          src="/memory/list.png"
+          alt="The Memory tab listing five saved memories, with a global preference selected"
+          caption="Browse and filter saved memories in the Memory tab."
+        />
       </section>
 
       <section id="install">
@@ -166,6 +171,11 @@ export default function Home() {
           binary is replaced in place after its checksum is verified. Linux user installs also
           update the companion if present. For DEB and RPM installs, rerun the installer or open
           the newer package. Restart the server and companion after upgrading.
+        </p>
+        <p>
+          If the background server is older than the CLI, Sensei warns when the workspace opens.
+          Run <code>sensei server restart</code> when you are ready, and check the running version with{" "}
+          <code>sensei server status</code>. Restart MCP clients separately.
         </p>
       </section>
 

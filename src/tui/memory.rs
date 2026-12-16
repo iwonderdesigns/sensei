@@ -17,6 +17,12 @@ pub(super) fn open() -> Result<Box<dyn Feature>> {
     Ok(Box::new(MemoryTab::new(Catalog::open_default()?)?))
 }
 
+/// A Memory tab over the given catalog, for help screenshots.
+#[cfg(feature = "screenshots")]
+pub(super) fn for_shots(catalog: Catalog) -> Result<Box<dyn Feature>> {
+    Ok(Box::new(MemoryTab::new(catalog)?))
+}
+
 struct MemoryTab {
     catalog: Catalog,
     entries: Vec<MemoryEntry>,

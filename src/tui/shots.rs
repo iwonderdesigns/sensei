@@ -2,8 +2,8 @@
 
 use super::{
     Workspace, draw,
-    feature::Feature,
-    notes,
+    feature::{self, Feature},
+    memory, notes,
     recording::RecordingTab,
     secrets::{self, SecretsTab},
 };
@@ -49,8 +49,7 @@ pub(crate) fn render(dir: &Path) -> Result<()> {
     for scene in recording {
         let capturing = scene.capturing;
         let path = dir.join("recording").join(format!("{}.png", scene.name));
-        let mut features: Vec<Box<dyn Feature>> =
-            vec![Box::new(scene.tab), Box::new(SecretsTab::new(None))];
+        let mut features = tabs(Box::new(scene.tab), None, None, None);
         let _keep = scene._keep;
         paint(&mut features, 0, capturing, &font, &path)?;
         drop(_keep);
@@ -59,21 +58,82 @@ pub(crate) fn render(dir: &Path) -> Result<()> {
     for (name, tab) in secrets::screenshot_scenes()? {
         let path = dir.join("secrets").join(format!("{name}.png"));
         let (keep, recording) = empty_recording()?;
-        let mut features: Vec<Box<dyn Feature>> = vec![Box::new(recording), Box::new(tab)];
+        let mut features = tabs(Box::new(recording), Some(Box::new(tab)), None, None);
         paint(&mut features, 1, false, &font, &path)?;
         drop(keep);
     }
     for (name, tab) in notes::fixtures::scenes() {
         let path = dir.join("notes").join(format!("{name}.png"));
         let (_keep, recording) = empty_recording()?;
-        let mut features: Vec<Box<dyn Feature>> = vec![
-            Box::new(recording),
-            Box::new(SecretsTab::new(None)),
-            Box::new(tab),
-        ];
+        let mut features = tabs(Box::new(recording), None, Some(Box::new(tab)), None);
         paint(&mut features, 2, false, &font, &path)?;
     }
+    let (_keep, recording) = empty_recording()?;
+    let (_memory_dir, memory) = memory_scene()?;
+    let mut features = tabs(Box::new(recording), None, None, Some(memory));
+    paint(
+        &mut features,
+        3,
+        false,
+        &font,
+        &dir.join("memory").join("list.png"),
+    )?;
     Ok(())
+}
+
+/// Every workspace tab, in order, so the header matches the real workspace.
+/// Tabs that are not in the shot are never opened.
+fn tabs(
+    recording: Box<dyn Feature>,
+    secrets: Option<Box<dyn Feature>>,
+    notes: Option<Box<dyn Feature>>,
+    memory: Option<Box<dyn Feature>>,
+) -> Vec<Box<dyn Feature>> {
+    fn unused() -> Result<Box<dyn Feature>> {
+        bail!("Not part of this screenshot")
+    }
+    vec![
+        recording,
+        secrets.unwrap_or_else(|| Box::new(SecretsTab::new(None))),
+        notes.unwrap_or_else(|| feature::deferred("Notes", unused)),
+        memory.unwrap_or_else(|| feature::deferred("Memory", unused)),
+        feature::deferred("Settings", unused),
+    ]
+}
+
+fn memory_scene() -> Result<(tempfile::TempDir, Box<dyn Feature>)> {
+    let dir = tempfile::tempdir()?;
+    let catalog = Catalog::open_for_tests(&dir.path().join("sensei.db"))?;
+    for (text, scope, at) in [
+        (
+            "Prefers a one-sentence summary at the top of every pull request description.",
+            None,
+            "2026-12-15T16:42:00Z",
+        ),
+        (
+            "Release notes are written in plain sentences, without emoji or marketing language.",
+            Some("sensei"),
+            "2026-12-15T11:05:00Z",
+        ),
+        (
+            "Secrets belong in the encrypted catalog, never in a new credential store entry.",
+            Some("sensei"),
+            "2026-12-14T19:30:00Z",
+        ),
+        (
+            "Runs cargo clippy with warnings as errors before opening a pull request.",
+            None,
+            "2026-12-13T09:12:00Z",
+        ),
+        (
+            "Weekly standup recordings get the metadata key topic set to weekly standup.",
+            Some("sensei"),
+            "2026-12-11T14:20:00Z",
+        ),
+    ] {
+        catalog.add_memory_at(text, scope, at)?;
+    }
+    Ok((dir, memory::for_shots(catalog)?))
 }
 
 fn empty_recording() -> Result<(tempfile::TempDir, RecordingTab)> {
@@ -84,19 +144,28 @@ fn empty_recording() -> Result<(tempfile::TempDir, RecordingTab)> {
 
 fn recording_scenes() -> Result<Vec<Scene>> {
     let mut scenes = vec![
-        library(false, "library")?,
-        library(false, "sources")?,
-        library(true, "transcript")?,
-        library(false, "capture")?,
+        library(Transcript::None, "library")?,
+        library(Transcript::None, "sources")?,
+        library(Transcript::Saved, "transcript")?,
+        library(Transcript::None, "capture")?,
+        library(Transcript::Summarized, "summary")?,
     ];
     press(&mut scenes[1].tab, KeyCode::Char('n'))?;
     press(&mut scenes[2].tab, KeyCode::Char('t'))?;
+    press(&mut scenes[4].tab, KeyCode::Char('s'))?;
     scenes[3].tab.record_for_tests();
     scenes[3].capturing = true;
     Ok(scenes)
 }
 
-fn library(with_transcript: bool, name: &'static str) -> Result<Scene> {
+#[derive(PartialEq)]
+enum Transcript {
+    None,
+    Saved,
+    Summarized,
+}
+
+fn library(transcript: Transcript, name: &'static str) -> Result<Scene> {
     let dir = tempfile::tempdir()?;
     let mut catalog = Catalog::open_for_tests(&dir.path().join("sensei.db"))?;
     let audio = recordings_dir()?;
@@ -114,7 +183,7 @@ fn library(with_transcript: bool, name: &'static str) -> Result<Scene> {
     )?;
     catalog.set_metadata(standup, "project", "sensei")?;
     catalog.set_metadata(standup, "topic", "weekly standup")?;
-    if with_transcript {
+    if transcript != Transcript::None {
         catalog.save_transcript(
             standup,
             &[
@@ -134,6 +203,19 @@ fn library(with_transcript: bool, name: &'static str) -> Result<Scene> {
                     text: "I'll open the transcript once this is saved.".into(),
                 },
             ],
+        )?;
+    }
+    if transcript == Transcript::Summarized {
+        let text = catalog
+            .transcript_note(standup)?
+            .context("Fixture transcript has no note")?;
+        catalog.save_summary(
+            standup,
+            &text,
+            "## Weekly standup\n\n\
+             - The recording library is ready for review.\n\
+             - Secrets stay in 1Password; the second computer pulls them when needed.\n\
+             - Next step: open the saved transcript and share the summary in Notes.",
         )?;
     }
     write_recording(

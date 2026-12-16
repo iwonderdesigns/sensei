@@ -105,6 +105,11 @@ export default function NotesPage() {
         place.
       </p>
 
+      <p>
+        <a href="/recording#summaries">Recording summaries</a> are added as separate notes in the default
+        connection.
+      </p>
+
       <h2>Commands</h2>
       <Prompt command="sensei notes --help" />
       <table>

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Keys, Shell, Term } from "../components";
+import { Keys, Shell, Shot, Term } from "../components";
 
 export const metadata: Metadata = {
   title: "Agent memory",
@@ -74,6 +74,27 @@ export default function MemoryPage() {
         Omitting the scope searches only global memories. Results are ranked by similarity.
         Even the closest match can be unrelated.
       </p>
+
+      <h2>Browse saved memories</h2>
+      <p>
+        Open the <strong>Memory</strong> tab in the workspace to see the 10 most recently updated
+        memories, with the selected memory&apos;s scope and update time on the right.
+      </p>
+      <Shot
+        src="/memory/list.png"
+        alt="The Memory tab listing five saved memories, with a global preference selected"
+        caption="Recently updated memories. Global memories have no project scope."
+      />
+      <Keys rows={[
+        ["/", "Filter all saved memories by text or project scope. Every word must match, ignoring case."],
+        ["↑ ↓", "Browse the list, also while filtering."],
+        ["Enter", "Keep the filter and return to the list."],
+        ["Esc", "Clear the filter."],
+        ["PgUp PgDn", "Scroll a long memory."],
+        ["r", "Refresh the list."],
+      ]} />
+      <p>The CLI uses the same filter and shows the newest first.</p>
+      <Term lines={["sensei memory search", "sensei memory search sensei shortcuts"]} />
 
       <h2>Configure specific agents</h2>
       <p>

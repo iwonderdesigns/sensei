@@ -32,6 +32,19 @@ export default function Desktop() {
         <code> pulseaudio-utils</code> as a dependency. For a user-local installation on
         Ubuntu, Debian or Fedora, install it separately and restart the server and companion.
       </p>
+      <h2 id="windows">Install on Windows (experimental)</h2>
+      <p>
+        Download the <code>windows_amd64</code> <code>.zip</code> from the{" "}
+        <a href={`${REPO}/releases/latest`}>latest release</a>. Extract both executables into the same
+        folder, then start the tray companion from PowerShell in that folder.
+      </p>
+      <Term lines={[".\\sensei.exe tray"]} />
+      <p>
+        Use the tray menu or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> to start or stop recording.
+        Windows captures the default playback device. See{" "}
+        <a href="/recording#permissions">recording requirements</a>. To update, quit the companion and
+        replace both files from the new archive.
+      </p>
       <h2>Install on macOS</h2>
       <p>
         On Apple Silicon Macs, the Homebrew cask

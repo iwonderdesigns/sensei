@@ -77,6 +77,17 @@ impl Catalog {
         Ok(version)
     }
 
+    /// Add a fixture memory with a fixed timestamp, for help screenshots.
+    #[cfg(feature = "screenshots")]
+    pub(crate) fn add_memory_at(&self, text: &str, scope: Option<&str>, at: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO memory_entries (text, scope, created_at, updated_at, embedding_model, embedding)
+             VALUES (?1, ?2, ?3, ?3, 'fixture', ?4)",
+            params![text, scope, at, encode_embedding(&[1.0])],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn update_memory(
         &self,
         id: i64,
