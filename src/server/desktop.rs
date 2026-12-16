@@ -23,11 +23,18 @@ pub(super) fn run() -> Result<()> {
                 | "/v1/recordings/start"
                 | "/v1/recordings/stop"
                 | "/v1/recordings/status"
+                | "/v1/status"
         ),
         "Unknown operation"
     );
     let server = Server::open()?;
-    if path.ends_with("/status") {
+    if path == "/v1/status" {
+        // Report a stopped server without starting one just to read its version.
+        if server.idle()? {
+            println!("{}", json!({"running":false}));
+            return Ok(());
+        }
+    } else if path.ends_with("/status") {
         if server.idle()? {
             println!("{}", super::recordings::Recording::default().status());
             return Ok(());

@@ -10,6 +10,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+const VERSION: &str = match option_env!("SENSEI_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 enum Event {
     Action(String),
     Reply(&'static str, Option<Value>),
@@ -34,6 +39,18 @@ const MEMORY: &str = "/v1/memory/add";
 const STATUS: &str = "/v1/recordings/status";
 const START: &str = "/v1/recordings/start";
 const STOP: &str = "/v1/recordings/stop";
+const SERVER: &str = "/v1/status";
+
+fn server_label(value: Option<&Value>) -> String {
+    match value {
+        None => "Server version unknown".into(),
+        Some(v) if v["running"] == false => "Server not running".into(),
+        Some(v) => format!(
+            "Server {}",
+            v["version"].as_str().unwrap_or("version unknown")
+        ),
+    }
+}
 
 #[derive(Default)]
 struct Draft {
@@ -97,9 +114,22 @@ struct App {
     pending: bool,
     stop_after_poll: Option<String>,
     poll: Option<Instant>,
+    server_checked: Option<Instant>,
 }
 
 impl App {
+    fn check_server(&mut self, throttle: bool) {
+        if throttle
+            && self
+                .server_checked
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+        {
+            return;
+        }
+        self.server_checked = Some(Instant::now());
+        self.tx.request(SERVER, Value::Null);
+    }
+
     fn poll_status(&mut self) {
         self.poll = None;
         self.pending = true;
@@ -117,6 +147,7 @@ impl App {
                 }
                 "record" => self.record("both"),
                 "system" => self.record("system"),
+                "server-version" => self.check_server(true),
                 _ => {}
             },
             Event::Reply(path, value) => self.reply(ctx, path, value),
@@ -201,7 +232,12 @@ impl App {
         }
     }
     fn reply(&mut self, ctx: &egui::Context, path: &str, value: Option<Value>) {
+        // These operations start the server, so its version may have changed.
+        if matches!(path, DEST | NOTE | MEMORY | START | STOP) {
+            self.check_server(false);
+        }
         match path {
+            SERVER => self.tray.server_version(&server_label(value.as_ref())),
             DEST => {
                 self.loading = false;
                 self.ids = value
@@ -491,6 +527,7 @@ impl App {
         let tray = tray::Tray::new(tx.clone())?;
 
         tx.request(STATUS, Value::Null);
+        tx.request(SERVER, Value::Null);
         Ok(App {
             tx,
             rx,
@@ -507,6 +544,7 @@ impl App {
             pending: true,
             stop_after_poll: None,
             poll: None,
+            server_checked: Some(Instant::now()),
         })
     }
 }
@@ -578,5 +616,17 @@ mod tests {
         assert!(d.payload(false, "").unwrap()["scope"].is_null());
         d.body = "é".repeat(501);
         assert!(d.payload(false, "").is_err());
+    }
+    #[test]
+    fn server_label_reports_state() {
+        assert_eq!(server_label(None), "Server version unknown");
+        assert_eq!(
+            server_label(Some(&json!({"running":false}))),
+            "Server not running"
+        );
+        assert_eq!(
+            server_label(Some(&json!({"version":"v0.5.0"}))),
+            "Server v0.5.0"
+        );
     }
 }

@@ -2,7 +2,7 @@ use super::{Event, Sender};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use std::sync::Arc;
 use tray_icon::{
-    Icon, TrayIcon, TrayIconBuilder,
+    Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
@@ -12,6 +12,7 @@ pub struct Tray {
     system: MenuItem,
     menu: Menu,
     diagnostic: Option<MenuItem>,
+    server: MenuItem,
     _manager: Option<GlobalHotKeyManager>,
     shortcut: String,
 }
@@ -70,6 +71,14 @@ impl Tray {
             true,
             None,
         ))?;
+        menu.append(&PredefinedMenuItem::separator())?;
+        menu.append(&MenuItem::new(
+            format!("Sensei Companion {}", super::VERSION),
+            false,
+            None,
+        ))?;
+        let server = MenuItem::new("Server version checking…", false, None);
+        menu.append(&server)?;
         #[cfg(target_os = "macos")]
         let builder = TrayIconBuilder::new().with_icon_templated(icon());
         #[cfg(not(target_os = "macos"))]
@@ -90,6 +99,16 @@ impl Tray {
                 keys.send(Event::Action(action.to_string()));
             }
         }));
+        // Refresh the server version as the pointer reaches the tray, before the menu opens.
+        let hover = tx.clone();
+        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+            if matches!(
+                event,
+                TrayIconEvent::Enter { .. } | TrayIconEvent::Click { .. }
+            ) {
+                hover.send(Event::Action("server-version".into()));
+            }
+        }));
         MenuEvent::set_event_handler(Some(Arc::new(move |event| {
             tx.send(Event::Action(event.id.0))
         })));
@@ -99,9 +118,14 @@ impl Tray {
             system,
             menu,
             diagnostic: None,
+            server,
             _manager: manager,
             shortcut,
         })
+    }
+
+    pub fn server_version(&self, text: &str) {
+        self.server.set_text(text);
     }
 
     pub fn status(
