@@ -59,6 +59,13 @@ impl Tray {
                 None,
             ))?;
         }
+        menu.append(&MenuItem::with_id(
+            "library",
+            "Browse Recordings…",
+            true,
+            None,
+        ))?;
+        menu.append(&PredefinedMenuItem::separator())?;
         let record = MenuItem::with_id("record", "Checking recording…", false, None);
         let system = MenuItem::with_id("system", "Record System Audio Only", false, None);
         let shortcut = register("record", "R");
@@ -142,7 +149,7 @@ impl Tray {
         }
         if let Some(reason) = error {
             let item = MenuItem::new(reason, false, None);
-            if self.menu.insert(&item, 2).is_ok() {
+            if self.menu.insert(&item, 4).is_ok() {
                 self.diagnostic = Some(item);
             }
         }

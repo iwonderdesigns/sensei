@@ -41,7 +41,9 @@ The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a
 | Save | ⌘ Return |
 | Hide and keep the draft | Esc |
 
-Notes accept Markdown. Leave the title blank to use the first nonempty line. Memories default to global scope. Enter a project name to narrow the scope. Each editor keeps its own draft in memory until saved, discarded or quit. If a save is unconfirmed, check the destination before retrying.
+The window has three tabs: **Recordings**, **Notes** and **Memories**. Each shows a searchable list on the left and the selected item on the right. Use **+** in the Notes or Memories list to write a new one in place of the details. The capture shortcuts open the editor directly and keep the window above other apps until you save, discard or hide it. Saving from a shortcut hides the window; otherwise the new item is selected in its list.
+
+Notes accept Markdown. Leave the title blank to use the first nonempty line. With several notes connections, choose which one to browse above the list; new notes go to the same destination. Memories default to global scope. Enter a project name to narrow the scope. Each editor keeps its own draft in memory until saved, discarded or quit. If a save is unconfirmed, check the destination before retrying.
 
 The menu remains available when a shortcut conflicts. To change shortcuts, launch the executable with environment variables. For example, after quitting the companion, run
 
@@ -50,7 +52,15 @@ SENSEI_HOTKEY_NOTE=Cmd+Shift+N SENSEI_HOTKEY_MEMORY=Cmd+Shift+M \
 SENSEI_HOTKEY_RECORD=Cmd+Shift+R target/debug/Sensei.app/Contents/MacOS/sensei-desktop
 ```
 
+## Browsing
+
+Choose **Browse Recordings…** from the menu to open the Recordings tab. Select a recording to read its transcript, its Markdown summary and its details. **Copy** copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
+
+A recording without a transcript offers **Transcribe** on its Transcript tab. Transcription runs on this computer, with Apple Speech on macOS and Whisper elsewhere. Once a recording has a transcript, its Summary tab offers **Summarize**. That sends the transcript to the agent chosen in the TUI under Settings → Agents → Summarize transcripts, saves the summary, and adds it to the default notes destination, just as the TUI does. **Regenerate**, beside **Copy**, does either again after you confirm. A new transcript removes the old summary, so you can summarize again. A new summary replaces the saved one and is added to Notes as a new note; the earlier note stays in Notes. Both keep running while you browse other recordings or hide the window, and the result appears above the tab when they finish.
+
 ## Recording
+
+The Recordings tab shows the current recording above the list: its elapsed time while capturing, a saving indicator while it finishes, and the last failure or partial file. Use **Record** for microphone and system audio, **System audio only** for playback alone, and **Stop** to finish. The tab also notices recordings started from the CLI or TUI.
 
 Choose **Record System Audio Only** for playback without microphone input. The shortcut starts both sources and stops either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
 

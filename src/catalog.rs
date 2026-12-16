@@ -360,6 +360,14 @@ impl Catalog {
         )?)
     }
 
+    pub fn has_summary(&self, id: i64) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM record_summaries WHERE recording_id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn transcript_note(&self, id: i64) -> Result<Option<String>> {
         Ok(self
             .0
@@ -385,9 +393,29 @@ impl Catalog {
             .optional()?)
     }
 
+    /// Save the first summary of a recording; refuses if it already has one.
     pub fn save_summary(&mut self, id: i64, transcript: &str, body: &str) -> Result<()> {
+        self.write_summary(id, transcript, body, false)
+    }
+
+    /// Save a summary in place of any earlier one.
+    pub fn replace_summary(&mut self, id: i64, transcript: &str, body: &str) -> Result<()> {
+        self.write_summary(id, transcript, body, true)
+    }
+
+    fn write_summary(
+        &mut self,
+        id: i64,
+        transcript: &str,
+        body: &str,
+        replace: bool,
+    ) -> Result<()> {
         ensure!(!body.trim().is_empty(), "Agent returned an empty summary");
         let tx = self.0.transaction()?;
+        if replace {
+            // A trigger removes the earlier summary's note.
+            tx.execute("DELETE FROM record_summaries WHERE recording_id = ?1", [id])?;
+        }
         let note: i64 = tx.query_row(
             "INSERT INTO notes_entries(body) VALUES (?1) RETURNING id",
             [body.trim()],
@@ -601,6 +629,14 @@ mod tests {
             Some("Greeting")
         );
         assert!(catalog.save_summary(id, "Bonjour !", "Duplicate").is_err());
+        catalog
+            .replace_summary(id, "Bonjour !", "Hello again")
+            .unwrap();
+        assert_eq!(
+            catalog.summary_note(id).unwrap().as_deref(),
+            Some("Hello again")
+        );
+        assert!(catalog.replace_summary(id, "old text", "Stale").is_err());
         let mut replacement = catalog.transcript(id).unwrap();
         replacement[0].text = "Bye".into();
         catalog.save_transcript(id, &replacement).unwrap();

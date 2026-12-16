@@ -1,10 +1,10 @@
+use super::Mode;
 use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui, vec2};
 
 pub const BUTTON_HEIGHT: f32 = 30.;
 pub const ACCENT: Color32 = Color32::from_rgb(16, 103, 216);
 
-pub fn configure(ui: &mut Ui) {
-    let style = ui.style_mut();
+pub fn configure(style: &mut egui::Style) {
     style.spacing.interact_size.y = BUTTON_HEIGHT;
     style.spacing.item_spacing = vec2(10., 12.);
     style.spacing.button_padding = vec2(12., 5.);
@@ -46,7 +46,7 @@ pub fn configure(ui: &mut Ui) {
     };
 }
 
-pub fn mode_switch(ui: &mut Ui, note: bool) -> Option<bool> {
+pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
     let mut selected = None;
     let dark = ui.visuals().dark_mode;
     let track = if dark {
@@ -66,21 +66,27 @@ pub fn mode_switch(ui: &mut Ui, note: bool) -> Option<bool> {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.;
-                let width = (ui.available_width() - 2.) / 2.;
-                for (mode, label) in [(true, "Quick Note"), (false, "Add Memory")] {
+                let modes = [
+                    (Mode::Recordings, "Recordings"),
+                    (Mode::Notes, "Notes"),
+                    (Mode::Memories, "Memories"),
+                ];
+                let width =
+                    (ui.available_width() - 2. * (modes.len() - 1) as f32) / modes.len() as f32;
+                for (mode, label) in modes {
                     let mut text = RichText::new(label).size(14.);
-                    if dark && mode == note {
+                    if dark && mode == current {
                         text = text.color(Color32::WHITE);
                     }
                     let mut button = egui::Button::new(text)
-                        .selected(mode == note)
+                        .selected(mode == current)
                         .stroke(Stroke::NONE);
-                    if mode == note {
+                    if mode == current {
                         button = button.fill(active);
                     } else {
                         button = button.frame_when_inactive(false);
                     }
-                    if ui.add_sized([width, BUTTON_HEIGHT], button).clicked() && mode != note {
+                    if ui.add_sized([width, BUTTON_HEIGHT], button).clicked() && mode != current {
                         selected = Some(mode);
                     }
                 }

@@ -4,7 +4,7 @@ mod feature;
 mod job;
 mod memory;
 mod mouse;
-mod notes;
+pub(crate) mod notes;
 pub(crate) mod prompt;
 mod recording;
 mod secrets;

@@ -20,6 +20,13 @@ pub(crate) struct MemoryHit {
     pub score: f32,
 }
 
+pub(crate) struct MemoryRow {
+    pub id: i64,
+    pub text: String,
+    pub scope: Option<String>,
+    pub updated_at: String,
+}
+
 pub(crate) struct MemoryEntry {
     pub text: String,
     pub scope: Option<String>,
@@ -27,6 +34,24 @@ pub(crate) struct MemoryEntry {
 }
 
 impl Catalog {
+    /// Every memory with its id, newest first.
+    pub(crate) fn list_memories(&self) -> Result<Vec<MemoryRow>> {
+        let mut stmt = self.0.prepare(
+            "SELECT id, text, scope, updated_at FROM memory_entries
+             ORDER BY updated_at DESC, id DESC",
+        )?;
+        Ok(stmt
+            .query_map([], |row| {
+                Ok(MemoryRow {
+                    id: row.get(0)?,
+                    text: row.get(1)?,
+                    scope: row.get(2)?,
+                    updated_at: row.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub(crate) fn browse_memories(&self, query: &str) -> Result<Vec<MemoryEntry>> {
         let query = query.to_lowercase();
         let words: Vec<_> = query.split_whitespace().collect();

@@ -1,8 +1,14 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod browse;
 mod client;
+mod editor;
+mod recordings;
 mod style;
 mod tray;
+use browse::{List, ListEvent};
+use editor::{Destinations, Draft, Outcome};
 use eframe::egui::{self, ViewportCommand as Window};
+use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -15,9 +21,25 @@ const VERSION: &str = match option_env!("SENSEI_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+/// The window's tabs, in the order the switch shows them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Mode {
+    Recordings,
+    Notes,
+    Memories,
+}
+
+const SIZE: [f32; 2] = [860., 560.];
+const MIN_SIZE: [f32; 2] = [680., 420.];
+/// Draft and editor slots: `[memory, note]`.
+const MEMORY_SLOT: usize = 0;
+const NOTE_SLOT: usize = 1;
+
 enum Event {
     Action(String),
     Reply(&'static str, Option<Value>),
+    /// A transcription or summary finished for a recording.
+    Generated(&'static str, i64, Option<Value>),
 }
 #[derive(Clone)]
 struct Sender(mpsc::Sender<Event>, Arc<Mutex<egui::Context>>);
@@ -31,11 +53,22 @@ impl Sender {
         let tx = self.clone();
         thread::spawn(move || tx.send(Event::Reply(path, client::call(path, body))));
     }
+    /// Run a transcription or summary, which can take minutes, beside other requests.
+    fn generate(&self, path: &'static str, id: i64) {
+        let tx = self.clone();
+        thread::spawn(move || {
+            let value = client::call(path, json!({"id": id}));
+            tx.send(Event::Generated(path, id, value))
+        });
+    }
 }
 
 const DEST: &str = "/v1/notes/destinations";
 const NOTE: &str = "/v1/notes";
+const NOTE_LIST: &str = "/v1/notes/list";
+const NOTE_READ: &str = "/v1/notes/read";
 const MEMORY: &str = "/v1/memory/add";
+const MEMORY_LIST: &str = "/v1/memory/list";
 const STATUS: &str = "/v1/recordings/status";
 const START: &str = "/v1/recordings/start";
 const STOP: &str = "/v1/recordings/stop";
@@ -52,50 +85,12 @@ fn server_label(value: Option<&Value>) -> String {
     }
 }
 
-#[derive(Default)]
-struct Draft {
-    body: String,
-    detail: String,
-    error: String,
-    saving: bool,
-}
-impl Draft {
-    fn title(&self) -> String {
-        if self.detail.trim().is_empty() {
-            self.body
-                .trim()
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(80)
-                .collect()
-        } else {
-            self.detail.trim().into()
-        }
-    }
-    fn payload(&self, note: bool, destination: &str) -> Result<Value, &'static str> {
-        let text = self.body.trim();
-        if text.is_empty() {
-            return Err("Enter some text first.");
-        }
-        if note {
-            if destination.is_empty() {
-                return Err("Choose a destination.");
-            }
-            let body = json!({"destination":destination,"title":self.title(),"markdown":self.body});
-            if body.to_string().len() > 65536 {
-                return Err("Note exceeds the 64 KiB request limit.");
-            }
-            Ok(body)
-        } else {
-            let scope = self.detail.trim();
-            if text.len() > 1000 || scope.len() > 128 {
-                return Err("Use up to 1,000 bytes for text and 128 for scope.");
-            }
-            Ok(json!({"text":text,"scope":(!scope.is_empty()).then_some(scope)}))
-        }
-    }
+/// The first nonempty line, for a list row.
+fn first_line(text: &str) -> &str {
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or_default()
 }
 
 struct App {
@@ -103,7 +98,21 @@ struct App {
     rx: mpsc::Receiver<Event>,
     tray: tray::Tray,
     drafts: [Draft; 2],
-    note: bool,
+    /// Whether each tab shows its editor in place of the details.
+    adding: [bool; 2],
+    mode: Mode,
+    /// Opened by a capture shortcut: float above other apps and hide on save.
+    quick: bool,
+    /// The window level last applied; None until the window exists.
+    level: Option<bool>,
+    recordings: recordings::Recordings,
+    notes: List,
+    /// The destination whose notes the list shows.
+    notes_for: String,
+    note: Option<Value>,
+    note_error: bool,
+    memories: List,
+    markdown: CommonMarkCache,
     focus: bool,
     visible: bool,
     quitting: bool,
@@ -111,6 +120,8 @@ struct App {
     destination: String,
     loading: bool,
     session: Value,
+    /// When `session` arrived, to advance its elapsed time between polls.
+    session_at: Instant,
     pending: bool,
     stop_after_poll: Option<String>,
     poll: Option<Instant>,
@@ -139,7 +150,20 @@ impl App {
     fn handle(&mut self, ctx: &egui::Context, event: Event) {
         match event {
             Event::Action(a) => match a.as_str() {
-                "note" | "memory" => self.open(ctx, a == "note"),
+                "note" | "memory" => {
+                    self.quick = true;
+                    let (mode, slot) = if a == "note" {
+                        (Mode::Notes, NOTE_SLOT)
+                    } else {
+                        (Mode::Memories, MEMORY_SLOT)
+                    };
+                    self.adding[slot] = true;
+                    self.open(ctx, mode);
+                }
+                "library" => {
+                    self.quick = false;
+                    self.open(ctx, Mode::Recordings);
+                }
                 "quit" => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(Window::Close);
@@ -151,25 +175,84 @@ impl App {
                 _ => {}
             },
             Event::Reply(path, value) => self.reply(ctx, path, value),
+            Event::Generated(path, id, value) => {
+                if self.recordings.generated(path, id, value) {
+                    self.load(Mode::Recordings);
+                }
+            }
         }
     }
 
     fn hide(&mut self, ctx: &egui::Context) {
         self.visible = false;
+        self.quick = false;
         ctx.send_viewport_cmd(Window::Visible(false));
     }
-    fn open(&mut self, ctx: &egui::Context, note: bool) {
-        self.note = note;
+
+    /// Reload a tab's list. Notes reload their destinations first.
+    fn load(&mut self, mode: Mode) {
+        match mode {
+            Mode::Recordings => {
+                if self.recordings.list.start() {
+                    self.tx.request(recordings::LIST, Value::Null);
+                }
+                // Catch a recording started from the CLI or TUI.
+                if !self.pending {
+                    self.poll_status();
+                }
+            }
+            Mode::Notes => {
+                self.notes.requested = true;
+                if !std::mem::replace(&mut self.loading, true) {
+                    self.tx.request(DEST, Value::Null);
+                }
+            }
+            Mode::Memories => {
+                if self.memories.start() {
+                    self.tx.request(MEMORY_LIST, Value::Null);
+                }
+            }
+        }
+    }
+
+    fn load_notes(&mut self) {
+        if self.destination.is_empty() {
+            return;
+        }
+        if self.notes_for != self.destination {
+            // A different destination: drop its list, and any reply still
+            // on the way for the old one.
+            self.notes_for = self.destination.clone();
+            self.notes.items.clear();
+            self.notes.selected = None;
+            self.notes.loading = false;
+            self.note = None;
+        }
+        if self.notes.start() {
+            self.tx
+                .request(NOTE_LIST, json!({"destination": self.destination}));
+        }
+    }
+
+    fn read_note(&mut self, id: Value) {
+        self.note = None;
+        self.note_error = false;
+        self.tx.request(
+            NOTE_READ,
+            json!({"destination": self.destination, "id": id}),
+        );
+    }
+
+    fn open(&mut self, ctx: &egui::Context, mode: Mode) {
+        self.mode = mode;
         self.focus = true;
         self.visible = true;
         ctx.send_viewport_cmd(Window::Visible(true));
         ctx.send_viewport_cmd(Window::Minimized(false));
         ctx.send_viewport_cmd(Window::Focus);
-        if note && !self.loading && !self.drafts[1].saving {
-            self.loading = true;
-            self.tx.request(DEST, Value::Null);
-        }
+        self.load(mode);
     }
+
     fn record(&mut self, source: &str) {
         if source == "system" && self.session["state"] != "idle" {
             return;
@@ -193,6 +276,15 @@ impl App {
     }
     fn status(&mut self, v: Value) {
         self.pending = false;
+        // A finished recording belongs in the recordings list.
+        if self.visible
+            && self.mode == Mode::Recordings
+            && v["state"] == "idle"
+            && !self.session["state"].is_null()
+            && self.session["state"] != "idle"
+        {
+            self.load(Mode::Recordings);
+        }
         let seconds = v["seconds"].as_u64().unwrap_or_default();
         let time = format!("● {:02}:{:02}", seconds / 60, seconds % 60);
         let (label, timer, enabled) = match v["state"].as_str() {
@@ -224,6 +316,7 @@ impl App {
             self.poll = Some(Instant::now() + Duration::from_secs(if v.is_null() { 5 } else { 1 }));
         }
         self.session = v;
+        self.session_at = Instant::now();
         if let Some(id) = self.stop_after_poll.take()
             && self.session["id"] == id
             && self.session["state"] != "finalizing"
@@ -233,11 +326,17 @@ impl App {
     }
     fn reply(&mut self, ctx: &egui::Context, path: &str, value: Option<Value>) {
         // These operations start the server, so its version may have changed.
-        if matches!(path, DEST | NOTE | MEMORY | START | STOP) {
+        if matches!(path, NOTE | MEMORY | START | STOP) {
             self.check_server(false);
         }
         match path {
             SERVER => self.tray.server_version(&server_label(value.as_ref())),
+            recordings::LIST => {
+                if let Some(id) = self.recordings.listed(value) {
+                    self.tx.request(recordings::DETAIL, recordings::ask(&id));
+                }
+            }
+            recordings::DETAIL => self.recordings.detailed(value),
             DEST => {
                 self.loading = false;
                 self.ids = value
@@ -249,33 +348,428 @@ impl App {
                         .as_ref()
                         .and_then(|v| v["default"].as_str())
                         .filter(|id| self.ids.iter().any(|s| s == id))
+                        .or(self.ids.first().map(String::as_str))
                         .unwrap_or_default()
                         .into();
                 }
-                self.drafts[1].error = if value.is_none() {
-                    "Cannot load notes. Check the CLI and restart the server."
+                self.notes.error = if value.is_none() {
+                    "Cannot load notes. Check the Sensei CLI."
                 } else if self.ids.is_empty() {
                     "Configure a notes connection in Sensei first."
                 } else {
                     ""
                 }
                 .into();
+                self.load_notes();
+            }
+            NOTE_LIST => {
+                // Ignore a reply for a destination that is no longer shown.
+                if value
+                    .as_ref()
+                    .is_some_and(|v| v["destination"] != self.notes_for.as_str())
+                {
+                    return;
+                }
+                let items = value.map(|v| v["notes"].as_array().cloned().unwrap_or_default());
+                let error = format!(
+                    "Cannot load notes from {}. Check the connection in Sensei.",
+                    self.notes_for
+                );
+                if let Some(id) = self.notes.loaded(items, &error) {
+                    self.read_note(id);
+                }
+            }
+            NOTE_READ => match value {
+                Some(v)
+                    if Some(&v["id"]) == self.notes.selected.as_ref()
+                        && v["destination"] == self.notes_for.as_str() =>
+                {
+                    self.note = Some(v)
+                }
+                Some(_) => {}
+                None => self.note_error = true,
+            },
+            MEMORY_LIST => {
+                let items = value.map(|v| v["memories"].as_array().cloned().unwrap_or_default());
+                self.memories
+                    .loaded(items, "Cannot load memories. Check the Sensei CLI.");
             }
             NOTE | MEMORY => {
                 let note = path == NOTE;
-                let draft = &mut self.drafts[note as usize];
+                let slot = if note { NOTE_SLOT } else { MEMORY_SLOT };
+                let draft = &mut self.drafts[slot];
                 draft.saving = false;
-                if value.is_some() {
-                    *draft = Draft::default();
-                    if self.note == note {
-                        self.hide(ctx)
-                    }
+                let Some(saved) = value else {
+                    draft.error = "Save unconfirmed. Check Sensei before retrying.".into();
+                    return;
+                };
+                *draft = Draft::default();
+                self.adding[slot] = false;
+                // Show the new entry once the list reloads.
+                if note {
+                    self.notes.selected = Some(saved["id"].clone());
+                    self.notes.loading = false;
+                    self.load_notes();
                 } else {
-                    draft.error = "Save unconfirmed. Check Sensei before retrying.".into()
+                    self.memories.selected = Some(saved["id"].clone());
+                    self.memories.loading = false;
+                    self.load(Mode::Memories);
+                }
+                let mode = if note { Mode::Notes } else { Mode::Memories };
+                if self.quick && self.mode == mode {
+                    self.hide(ctx)
                 }
             }
             _ => self.status(value.unwrap_or_default()),
         }
+    }
+
+    fn save(&mut self, note: bool, outcome: Option<Outcome>, ctx: &egui::Context) {
+        let slot = if note { NOTE_SLOT } else { MEMORY_SLOT };
+        match outcome {
+            Some(Outcome::Save(body)) => self.tx.request(if note { NOTE } else { MEMORY }, body),
+            Some(Outcome::Discard) => {
+                self.drafts[slot] = Draft::default();
+                self.adding[slot] = false;
+                if self.quick {
+                    self.hide(ctx);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Recording status and controls, above the recordings list.
+    fn recording_bar(&mut self, ctx: &egui::Context, background: egui::Color32) {
+        let session = &self.session;
+        let state = session["state"].as_str();
+        let busy = self.pending;
+        let mut action = None;
+        egui::TopBottomPanel::top("recording")
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(background)
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 0,
+                        bottom: 12,
+                    }),
+            )
+            .show(ctx, |ui| {
+                let dark = ui.visuals().dark_mode;
+                let card = if dark {
+                    egui::Color32::from_rgb(42, 43, 47)
+                } else {
+                    egui::Color32::WHITE
+                };
+                egui::Frame::new()
+                    .fill(card)
+                    .stroke(ui.visuals().widgets.inactive.bg_stroke)
+                    .corner_radius(10)
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let red = egui::Color32::from_rgb(220, 53, 47);
+                            let warn = ui.visuals().warn_fg_color;
+                            match state {
+                                Some("recording") => {
+                                    let seconds = session["seconds"].as_u64().unwrap_or_default()
+                                        + self.session_at.elapsed().as_secs();
+                                    ui.colored_label(red, "●");
+                                    ui.strong("Recording");
+                                    ui.label(
+                                        egui::RichText::new(recordings::clock(seconds as f64))
+                                            .monospace(),
+                                    );
+                                    ctx.request_repaint_after(Duration::from_millis(250));
+                                }
+                                Some("starting") => {
+                                    ui.spinner();
+                                    ui.label("Starting recording…");
+                                }
+                                Some("finalizing") => {
+                                    ui.spinner();
+                                    ui.label("Saving recording…");
+                                }
+                                Some("idle") if session["available"] == false => {
+                                    ui.colored_label(
+                                        warn,
+                                        session["error"]
+                                            .as_str()
+                                            .unwrap_or("Recording unavailable"),
+                                    );
+                                }
+                                Some("idle") => match session["outcome"].as_str() {
+                                    Some("failed") => {
+                                        ui.colored_label(
+                                            warn,
+                                            match session["error"].as_str() {
+                                                Some(e) => format!("Last recording failed: {e}"),
+                                                None => "Last recording failed".into(),
+                                            },
+                                        );
+                                    }
+                                    Some("partial") => {
+                                        ui.colored_label(warn, "Partial file saved");
+                                    }
+                                    _ => {
+                                        ui.weak("Not recording");
+                                    }
+                                },
+                                _ if busy => {
+                                    ui.spinner();
+                                    ui.weak("Checking recording…");
+                                }
+                                _ => {
+                                    ui.weak("Recording status unknown");
+                                }
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| match state {
+                                    Some("recording" | "starting") => {
+                                        let label = if state == Some("starting") {
+                                            "Cancel"
+                                        } else {
+                                            "■  Stop"
+                                        };
+                                        let stop = egui::Button::new(
+                                            egui::RichText::new(label)
+                                                .strong()
+                                                .color(egui::Color32::WHITE),
+                                        )
+                                        .fill(red)
+                                        .stroke(egui::Stroke::NONE);
+                                        if ui.add_enabled(!busy, stop).clicked() {
+                                            action = Some("both");
+                                        }
+                                    }
+                                    Some("finalizing") => {}
+                                    Some("idle") if session["available"] != false => {
+                                        let record = egui::Button::new(
+                                            egui::RichText::new("●  Record")
+                                                .strong()
+                                                .color(egui::Color32::WHITE),
+                                        )
+                                        .fill(style::ACCENT)
+                                        .stroke(egui::Stroke::NONE);
+                                        if ui
+                                            .add_enabled(!busy, record)
+                                            .on_hover_text("Microphone and system audio")
+                                            .clicked()
+                                        {
+                                            action = Some("both");
+                                        }
+                                        if ui
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Button::new("System audio only"),
+                                            )
+                                            .clicked()
+                                        {
+                                            action = Some("system");
+                                        }
+                                    }
+                                    Some("idle") => {}
+                                    _ => {
+                                        if ui
+                                            .add_enabled(!busy, egui::Button::new("Check"))
+                                            .clicked()
+                                        {
+                                            action = Some("check");
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+        match action {
+            Some("check") => self.poll_status(),
+            Some(source) => self.record(source),
+            None => {}
+        }
+    }
+
+    fn notes_tab(&mut self, ctx: &egui::Context, background: egui::Color32, submit: bool) {
+        let mut event = None;
+        let mut switched = false;
+        browse::side(ctx, background, "notes", |ui| {
+            if self.ids.len() > 1 {
+                let mut d = Destinations {
+                    ids: &self.ids,
+                    selected: &mut self.destination,
+                    loading: self.loading,
+                };
+                switched = editor::destination_picker(ui, &mut d, ui.available_width() - 8.);
+            }
+            event = self.notes.show(
+                ui,
+                Some("New note"),
+                self.adding[NOTE_SLOT],
+                "No notes yet.",
+                &["title", "date"],
+                |ui, item, selected| {
+                    browse::row(
+                        ui,
+                        &item["id"],
+                        item["title"].as_str().unwrap_or("Untitled"),
+                        "",
+                        item["date"].as_str().unwrap_or_default(),
+                        selected,
+                    )
+                },
+            );
+        });
+        if switched {
+            self.load_notes();
+        }
+        match event {
+            Some(ListEvent::Refresh) => self.load(Mode::Notes),
+            Some(ListEvent::Add) => {
+                self.adding[NOTE_SLOT] = true;
+                self.focus = true;
+            }
+            Some(ListEvent::Select(id)) => {
+                self.adding[NOTE_SLOT] = false;
+                self.quick = false;
+                self.read_note(id);
+            }
+            None => {}
+        }
+        let mut outcome = None;
+        let mut picked = false;
+        browse::center(ctx, background, |ui| {
+            if self.adding[NOTE_SLOT] {
+                let mut d = Destinations {
+                    ids: &self.ids,
+                    selected: &mut self.destination,
+                    loading: self.loading,
+                };
+                let before = d.selected.clone();
+                outcome = editor::show(
+                    ui,
+                    &mut self.drafts[NOTE_SLOT],
+                    Some(&mut d),
+                    &mut self.focus,
+                    submit,
+                );
+                picked = *d.selected != before;
+                return;
+            }
+            let Some(item) = self.notes.current().cloned() else {
+                ui.centered_and_justified(|ui| ui.weak("Select a note"));
+                return;
+            };
+            browse::heading(
+                ui,
+                item["title"].as_str().unwrap_or("Untitled"),
+                item["date"].as_str().unwrap_or_default(),
+            );
+            match &self.note {
+                Some(note) => {
+                    let markdown = note["markdown"].as_str().unwrap_or_default();
+                    if ui.button("Copy").clicked() {
+                        ui.ctx().copy_text(markdown.to_owned());
+                    }
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .id_salt(("note", item["id"].to_string()))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            CommonMarkViewer::new().show(ui, &mut self.markdown, markdown);
+                        });
+                }
+                None if self.note_error => {
+                    ui.colored_label(ui.visuals().warn_fg_color, "Cannot load this note.");
+                }
+                None => {
+                    ui.weak("Loading…");
+                }
+            }
+        });
+        if picked {
+            self.load_notes();
+        }
+        self.save(true, outcome, ctx);
+    }
+
+    fn memories_tab(&mut self, ctx: &egui::Context, background: egui::Color32, submit: bool) {
+        let mut event = None;
+        browse::side(ctx, background, "memories", |ui| {
+            event = self.memories.show(
+                ui,
+                Some("New memory"),
+                self.adding[MEMORY_SLOT],
+                "No memories yet.",
+                &["text", "scope", "date"],
+                |ui, item, selected| {
+                    let scope = item["scope"].as_str().unwrap_or("Global");
+                    let date = item["date"].as_str().unwrap_or_default();
+                    browse::row(
+                        ui,
+                        &item["id"],
+                        first_line(item["text"].as_str().unwrap_or_default()),
+                        "",
+                        &format!("{scope} · {date}"),
+                        selected,
+                    )
+                },
+            );
+        });
+        match event {
+            Some(ListEvent::Refresh) => self.load(Mode::Memories),
+            Some(ListEvent::Add) => {
+                self.adding[MEMORY_SLOT] = true;
+                self.focus = true;
+            }
+            Some(ListEvent::Select(_)) => {
+                self.adding[MEMORY_SLOT] = false;
+                self.quick = false;
+            }
+            None => {}
+        }
+        let mut outcome = None;
+        browse::center(ctx, background, |ui| {
+            if self.adding[MEMORY_SLOT] {
+                outcome = editor::show(
+                    ui,
+                    &mut self.drafts[MEMORY_SLOT],
+                    None,
+                    &mut self.focus,
+                    submit,
+                );
+                return;
+            }
+            let Some(item) = self.memories.current() else {
+                ui.centered_and_justified(|ui| ui.weak("Select a memory"));
+                return;
+            };
+            let text = item["text"].as_str().unwrap_or_default();
+            browse::heading(
+                ui,
+                item["scope"].as_str().unwrap_or("Global"),
+                item["date"].as_str().unwrap_or_default(),
+            );
+            if ui.button("Copy").clicked() {
+                ui.ctx().copy_text(text.to_owned());
+            }
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt(("memory", item["id"].to_string()))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(text).size(15.))
+                            .wrap()
+                            .selectable(true),
+                    );
+                });
+        });
+        self.save(false, outcome, ctx);
     }
 }
 
@@ -312,149 +806,68 @@ impl eframe::App for App {
             self.hide(ctx);
             return;
         }
-        let submit = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        // Float above other apps only for a shortcut capture.
+        if self.level != Some(self.quick) {
+            self.level = Some(self.quick);
+            ctx.send_viewport_cmd(Window::WindowLevel(if self.quick {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            }));
+        }
+        // A tab loads the first time it is shown, such as at launch on Windows.
+        let requested = match self.mode {
+            Mode::Recordings => self.recordings.list.requested,
+            Mode::Notes => self.notes.requested,
+            Mode::Memories => self.memories.requested,
+        };
+        if !requested {
+            self.load(self.mode);
+        }
+        ctx.style_mut(style::configure);
         let background = if ctx.style().visuals.dark_mode {
             egui::Color32::from_rgb(31, 32, 35)
         } else {
             egui::Color32::from_rgb(245, 245, 248)
         };
-        egui::CentralPanel::default()
+        egui::TopBottomPanel::top("mode")
+            .show_separator_line(false)
             .frame(egui::Frame::new().fill(background).inner_margin(16))
             .show(ctx, |ui| {
-                style::configure(ui);
-                if let Some(note) = style::mode_switch(ui, self.note) {
-                    self.open(ctx, note);
-                }
-                let note = self.note;
-                let mut discard = false;
-                let draft = &mut self.drafts[note as usize];
-                ui.add_enabled_ui(!draft.saving, |ui| {
-                    ui.horizontal(|ui| {
-                        if note {
-                            egui::ComboBox::from_id_salt("destination")
-                                .width(124.)
-                                .truncate()
-                                .selected_text(if self.loading {
-                                    "Loading…"
-                                } else if self.destination.is_empty() {
-                                    "Destination"
-                                } else {
-                                    &self.destination
-                                })
-                                .show_ui(ui, |ui| {
-                                    for id in &self.ids {
-                                        ui.selectable_value(&mut self.destination, id.clone(), id);
-                                    }
-                                });
-                        } else {
-                            ui.label("Scope");
-                        }
-                        let hint = if !note {
-                            "Global · enter a project to limit scope".into()
-                        } else if draft.body.trim().is_empty() {
-                            "Title · defaults to first line".into()
-                        } else {
-                            draft.title()
-                        };
-                        ui.add(
-                            egui::TextEdit::singleline(&mut draft.detail)
-                                .id_salt(("detail", note))
-                                .margin(egui::Margin::symmetric(9, 6))
-                                .min_size(egui::vec2(0., style::BUTTON_HEIGHT))
-                                .hint_text(hint)
-                                .desired_width(f32::INFINITY),
-                        );
-                    });
-                    if !draft.error.is_empty() {
-                        ui.colored_label(ui.visuals().warn_fg_color, &draft.error);
-                    }
-                    let id = ui.make_persistent_id(("body", note));
-                    let focused = self.focus || ui.memory(|m| m.has_focus(id));
-                    let border = if focused {
-                        egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color)
-                    } else {
-                        ui.visuals().widgets.inactive.bg_stroke
-                    };
-                    let frame = egui::Frame::new()
-                        .fill(ui.visuals().text_edit_bg_color())
-                        .stroke(border)
-                        .corner_radius(10)
-                        .inner_margin(10);
-                    // Keep the footer next to the lower edge as the window resizes.
-                    let height = (ui.available_height()
-                        - style::BUTTON_HEIGHT
-                        - ui.spacing().item_spacing.y
-                        - frame.total_margin().sum().y)
-                        .max(36.);
-                    frame.show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt(("scroll", note))
-                            .auto_shrink([false, false])
-                            .max_height(height)
-                            .show(ui, |ui| {
-                                let editor = ui.add(
-                                    egui::TextEdit::multiline(&mut draft.body)
-                                        .id(id)
-                                        .frame(false)
-                                        .margin(0)
-                                        .font(egui::FontId::proportional(15.))
-                                        .min_size(egui::vec2(0., height))
-                                        .desired_width(f32::INFINITY)
-                                        .desired_rows(1)
-                                        .hint_text(if note {
-                                            "Write a Markdown note…"
-                                        } else {
-                                            "What should Sensei remember?"
-                                        }),
-                                );
-                                if std::mem::take(&mut self.focus) {
-                                    editor.request_focus()
-                                }
-                            });
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.button("Discard").clicked() {
-                            discard = true;
-                            return;
-                        }
-                        if !note {
-                            ui.weak(format!("{} / 1,000 bytes", draft.body.len()));
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let ready =
-                                !draft.saving && (!note || !self.loading && !self.ids.is_empty());
-                            let label = if draft.saving {
-                                "Saving…"
-                            } else if cfg!(target_os = "macos") {
-                                "Save   ⌘ Enter"
-                            } else {
-                                "Save   Ctrl Enter"
-                            };
-                            let save = egui::Button::new(
-                                egui::RichText::new(label)
-                                    .strong()
-                                    .color(egui::Color32::WHITE),
-                            )
-                            .fill(style::ACCENT)
-                            .stroke(egui::Stroke::NONE);
-                            if ui.add_enabled(ready, save).clicked() || submit && ready {
-                                match draft.payload(note, &self.destination) {
-                                    Ok(body) => {
-                                        draft.error.clear();
-                                        draft.saving = true;
-                                        self.tx.request(if note { NOTE } else { MEMORY }, body)
-                                    }
-                                    Err(e) => draft.error = e.into(),
-                                }
-                            }
-                        });
-                    });
-                });
-                if discard {
-                    *draft = Draft::default();
-                    self.hide(ctx);
+                if let Some(mode) = style::mode_switch(ui, self.mode) {
+                    self.quick = false;
+                    self.open(ctx, mode);
                 }
             });
+        let adding = match self.mode {
+            Mode::Notes => self.adding[NOTE_SLOT],
+            Mode::Memories => self.adding[MEMORY_SLOT],
+            Mode::Recordings => false,
+        };
+        let submit =
+            adding && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        // Keep the recording status current while the Recordings tab is open.
+        if self.mode == Mode::Recordings && self.poll.is_none() && !self.pending {
+            self.poll = Some(Instant::now() + Duration::from_secs(5));
+        }
+        if self.mode == Mode::Recordings {
+            self.recording_bar(ctx, background);
+        }
+        match self.mode {
+            Mode::Recordings => match self.recordings.show(ctx, background) {
+                Some(ListEvent::Refresh) => self.load(Mode::Recordings),
+                Some(ListEvent::Select(id)) => {
+                    self.tx.request(recordings::DETAIL, recordings::ask(&id))
+                }
+                _ => {}
+            },
+            Mode::Notes => self.notes_tab(ctx, background, submit),
+            Mode::Memories => self.memories_tab(ctx, background, submit),
+        }
+        if let Some((path, id)) = self.recordings.generate.take() {
+            self.recordings.started(path, id);
+            self.tx.generate(path, id);
+        }
     }
 }
 
@@ -491,9 +904,8 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(include_bytes!("../icons/window.png"))
                     .expect("valid Sensei app icon"),
             )
-            .with_inner_size([540., 312.])
-            .with_min_inner_size([460., 290.])
-            .with_always_on_top()
+            .with_inner_size(SIZE)
+            .with_min_inner_size(MIN_SIZE)
             .with_active(false),
         centered: true,
         ..Default::default()
@@ -533,7 +945,17 @@ impl App {
             rx,
             tray,
             drafts: Default::default(),
-            note: false,
+            adding: [false; 2],
+            mode: Mode::Recordings,
+            quick: false,
+            level: None,
+            recordings: Default::default(),
+            notes: Default::default(),
+            notes_for: String::new(),
+            note: None,
+            note_error: false,
+            memories: Default::default(),
+            markdown: Default::default(),
             focus: true,
             visible: cfg!(windows),
             quitting: false,
@@ -541,6 +963,7 @@ impl App {
             destination: String::new(),
             loading: false,
             session: Value::Null,
+            session_at: Instant::now(),
             pending: true,
             stop_after_poll: None,
             poll: None,
@@ -585,6 +1008,7 @@ fn run_tray(options: eframe::NativeOptions) -> eframe::Result {
             )?;
             *app.tx.1.lock().unwrap() = idle.clone();
             app.visible = false;
+            app.level = None;
         }
     }
     Ok(())
@@ -607,15 +1031,9 @@ impl eframe::App for &mut App {
 mod tests {
     use super::*;
     #[test]
-    fn drafts_validate_before_sending() {
-        let mut d = Draft::default();
-        assert!(d.payload(false, "").is_err());
-        d.body = "\n  First line\nnext".into();
-        assert_eq!(d.payload(true, "work").unwrap()["title"], "First line");
-        assert!(d.payload(true, "").is_err());
-        assert!(d.payload(false, "").unwrap()["scope"].is_null());
-        d.body = "é".repeat(501);
-        assert!(d.payload(false, "").is_err());
+    fn first_line_skips_blank_lines() {
+        assert_eq!(first_line("\n  Remember this \nmore"), "Remember this");
+        assert_eq!(first_line(""), "");
     }
     #[test]
     fn server_label_reports_state() {
