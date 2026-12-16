@@ -15,7 +15,7 @@ manifests=(Cargo.toml desktop/Cargo.toml)
 
 # The [package] version is the first top-level `version = "..."` line.
 manifest_version() {
-  sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1
+  perl -ne 'if (/^version = "([^"]*)"\r?$/) { print $1; exit }' "$1"
 }
 
 plist_value() {
@@ -23,7 +23,7 @@ plist_value() {
 }
 
 lock_version() {
-  perl -0ne 'print $1 if m{\[\[package\]\]\nname = "\Q'"$2"'\E"\nversion = "([^"]*)"}' "$1"
+  perl -0ne 'print $1 if m{\[\[package\]\]\r?\nname = "\Q'"$2"'\E"\r?\nversion = "([^"]*)"}' "$1"
 }
 
 current() {
@@ -53,13 +53,13 @@ version=${version#v}
   fail "usage: bash scripts/bump-version.sh {X.Y.Z|--check}"
 
 for manifest in "${manifests[@]}"; do
-  perl -i -pe 'if (!$done && s/^version = "[^"]*"$/version = "'"$version"'"/) { $done = 1 }' "$manifest"
+  perl -i -pe 'if (!$done && s/^version = "[^"]*"(?=\r?$)/version = "'"$version"'"/) { $done = 1 }' "$manifest"
 done
 for plist in macos/Info.plist desktop/Info.plist; do
   perl -0 -i -pe 's{(<key>(?:CFBundleVersion|CFBundleShortVersionString)</key>\s*<string>)[^<]*(</string>)}{${1}'"$version"'${2}}g' "$plist"
 done
 # Rewrite only the local package entries; never touch dependencies.
-perl -0 -i -pe 's{(\[\[package\]\]\nname = "sensei"\nversion = ")[^"]*(")}{${1}'"$version"'${2}}' Cargo.lock
-perl -0 -i -pe 's{(\[\[package\]\]\nname = "sensei-desktop"\nversion = ")[^"]*(")}{${1}'"$version"'${2}}' desktop/Cargo.lock
+perl -0 -i -pe 's{(\[\[package\]\]\r?\nname = "sensei"\r?\nversion = ")[^"]*(")}{${1}'"$version"'${2}}' Cargo.lock
+perl -0 -i -pe 's{(\[\[package\]\]\r?\nname = "sensei-desktop"\r?\nversion = ")[^"]*(")}{${1}'"$version"'${2}}' desktop/Cargo.lock
 
 bash "$0" --check
