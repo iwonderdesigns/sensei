@@ -2,6 +2,7 @@
 mod browse;
 mod client;
 mod editor;
+mod manage;
 mod recordings;
 mod style;
 mod tray;
@@ -9,6 +10,7 @@ use browse::{List, ListEvent};
 use editor::{Destinations, Draft, Outcome};
 use eframe::egui::{self, ViewportCommand as Window};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use manage::{Action, Manage, Offer};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -67,6 +69,9 @@ const DEST: &str = "/v1/notes/destinations";
 const NOTE: &str = "/v1/notes";
 const NOTE_LIST: &str = "/v1/notes/list";
 const NOTE_READ: &str = "/v1/notes/read";
+const NOTE_RENAME: &str = "/v1/notes/rename";
+const NOTE_DELETE: &str = "/v1/notes/delete";
+const MEMORY_DELETE: &str = "/v1/memory/delete";
 const MEMORY: &str = "/v1/memory/add";
 const MEMORY_LIST: &str = "/v1/memory/list";
 const STATUS: &str = "/v1/recordings/status";
@@ -108,7 +113,9 @@ struct App {
     notes_for: String,
     note: Option<Value>,
     note_error: bool,
+    note_manage: Manage,
     memories: List,
+    memory_manage: Manage,
     markdown: CommonMarkCache,
     focus: bool,
     visible: bool,
@@ -319,6 +326,32 @@ impl App {
                 }
             }
             recordings::DETAIL => self.recordings.detailed(value),
+            recordings::RENAME | recordings::DELETE => {
+                if let Some(id) = self.recordings.manage.finished(value) {
+                    let list = &mut self.recordings.list;
+                    if path == recordings::DELETE {
+                        list.items.retain(|item| item["id"] != id);
+                    }
+                    list.loading = false;
+                    self.load(Mode::Recordings);
+                }
+            }
+            NOTE_RENAME | NOTE_DELETE => {
+                if let Some(id) = self.note_manage.finished(value) {
+                    if path == NOTE_DELETE {
+                        self.notes.items.retain(|item| item["id"] != id);
+                    }
+                    self.notes.loading = false;
+                    self.load_notes();
+                }
+            }
+            MEMORY_DELETE => {
+                if let Some(id) = self.memory_manage.finished(value) {
+                    self.memories.items.retain(|item| item["id"] != id);
+                    self.memories.loading = false;
+                    self.load(Mode::Memories);
+                }
+            }
             DEST => {
                 self.loading = false;
                 self.ids = value
@@ -618,12 +651,14 @@ impl App {
             Some(ListEvent::Select(id)) => {
                 self.adding[NOTE_SLOT] = false;
                 self.quick = false;
+                self.note_manage.reset();
                 self.read_note(id);
             }
             None => {}
         }
         let mut outcome = None;
         let mut picked = false;
+        let mut action = None;
         browse::center(ctx, background, |ui| {
             if self.adding[NOTE_SLOT] {
                 let mut d = Destinations {
@@ -646,11 +681,23 @@ impl App {
                 ui.centered_and_justified(|ui| ui.weak("Select a note"));
                 return;
             };
-            browse::heading(
+            let prompt = format!(
+                "Delete this note from {}? Notion moves it to its trash.",
+                self.notes_for
+            );
+            let offer = Offer {
+                rename: true,
+                delete: Some(&prompt),
+            };
+            if let Some(chosen) = self.note_manage.heading(
                 ui,
+                &item["id"],
                 item["title"].as_str().unwrap_or("Untitled"),
                 item["date"].as_str().unwrap_or_default(),
-            );
+                offer,
+            ) {
+                action = Some((item["id"].clone(), chosen));
+            }
             match &self.note {
                 Some(note) => {
                     let markdown = note["markdown"].as_str().unwrap_or_default();
@@ -675,6 +722,18 @@ impl App {
         });
         if picked {
             self.load_notes();
+        }
+        if let Some((id, action)) = action {
+            self.note_manage.started(&id, &action);
+            let mut body = json!({"destination": self.notes_for, "id": id});
+            let path = match action {
+                Action::Rename(title) => {
+                    body["title"] = json!(title);
+                    NOTE_RENAME
+                }
+                Action::Delete => NOTE_DELETE,
+            };
+            self.tx.request(path, body);
         }
         self.save(true, outcome, ctx);
     }
@@ -711,10 +770,12 @@ impl App {
             Some(ListEvent::Select(_)) => {
                 self.adding[MEMORY_SLOT] = false;
                 self.quick = false;
+                self.memory_manage.reset();
             }
             None => {}
         }
         let mut outcome = None;
+        let mut delete = None;
         browse::center(ctx, background, |ui| {
             if self.adding[MEMORY_SLOT] {
                 outcome = editor::show(
@@ -731,11 +792,19 @@ impl App {
                 return;
             };
             let text = item["text"].as_str().unwrap_or_default();
-            browse::heading(
+            let offer = Offer {
+                rename: false,
+                delete: Some("Delete this memory? This cannot be undone."),
+            };
+            if let Some(Action::Delete) = self.memory_manage.heading(
                 ui,
+                &item["id"],
                 item["scope"].as_str().unwrap_or("Global"),
                 item["date"].as_str().unwrap_or_default(),
-            );
+                offer,
+            ) {
+                delete = Some(json!({"id": item["id"], "revision": item["revision"]}));
+            }
             if ui.button("Copy").clicked() {
                 ui.ctx().copy_text(text.to_owned());
             }
@@ -751,6 +820,10 @@ impl App {
                     );
                 });
         });
+        if let Some(body) = delete {
+            self.memory_manage.started(&body["id"], &Action::Delete);
+            self.tx.request(MEMORY_DELETE, body);
+        }
         self.save(false, outcome, ctx);
     }
 }
@@ -845,6 +918,14 @@ impl eframe::App for App {
             },
             Mode::Notes => self.notes_tab(ctx, background, submit),
             Mode::Memories => self.memories_tab(ctx, background, submit),
+        }
+        if let Some((id, action)) = self.recordings.action.take() {
+            self.recordings.manage.started(&id, &action);
+            let (path, body) = match action {
+                Action::Rename(name) => (recordings::RENAME, json!({"id": id, "name": name})),
+                Action::Delete => (recordings::DELETE, json!({"id": id})),
+            };
+            self.tx.request(path, body);
         }
         if let Some((path, id)) = self.recordings.generate.take() {
             self.recordings.started(path, id);
@@ -958,7 +1039,9 @@ impl App {
             notes_for: String::new(),
             note: None,
             note_error: false,
+            note_manage: Default::default(),
             memories: Default::default(),
+            memory_manage: Default::default(),
             markdown: Default::default(),
             focus: true,
             visible: cfg!(windows),

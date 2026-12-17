@@ -1,5 +1,6 @@
 //! Browser for recordings, their transcripts and summaries.
 use super::browse::{self, List, ListEvent};
+use super::manage::{Action, Manage, Offer};
 use eframe::egui::{self, Color32, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
@@ -9,6 +10,8 @@ pub const LIST: &str = "/v1/recordings/list";
 pub const DETAIL: &str = "/v1/recordings/detail";
 pub const TRANSCRIBE: &str = "/v1/recordings/transcribe";
 pub const SUMMARIZE: &str = "/v1/recordings/summarize";
+pub const RENAME: &str = "/v1/recordings/rename";
+pub const DELETE: &str = "/v1/recordings/delete";
 
 /// The outcome of the last transcription or summary of a recording.
 struct Notice {
@@ -38,6 +41,9 @@ pub struct Recordings {
     pub generate: Option<(&'static str, i64)>,
     /// A regeneration waiting for the user to confirm it.
     confirm: Option<(&'static str, i64)>,
+    pub manage: Manage,
+    /// A rename or deletion to send, for the app to take.
+    pub action: Option<(Value, Action)>,
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour.
@@ -182,6 +188,7 @@ impl Recordings {
         });
         if let Some(ListEvent::Select(_)) = event {
             self.confirm = None;
+            self.manage.reset();
             self.detail = None;
             self.detail_error = false;
         }
@@ -194,15 +201,28 @@ impl Recordings {
             ui.centered_and_justified(|ui| ui.weak("Select a recording"));
             return;
         };
-        browse::heading(
+        let id = item["id"].as_i64().unwrap_or_default();
+        let working = self.working.get(&id).copied();
+        let manage = Offer {
+            rename: true,
+            // Transcribing reads the audio file, so it must stay until done.
+            delete: working.is_none().then_some(
+                "Delete this recording? Its transcript and summary are removed, and its audio file moves to the Trash. Notes made from it stay.",
+            ),
+        };
+        if let Some(action) = self.manage.heading(
             ui,
+            &item["id"],
             item["name"].as_str().unwrap_or_default(),
             &format!(
                 "{} · {}",
                 item["date"].as_str().unwrap_or_default(),
                 clock(item["duration"].as_f64().unwrap_or_default())
             ),
-        );
+            manage,
+        ) {
+            self.action = Some((item["id"].clone(), action));
+        }
         let Some(detail) = &self.detail else {
             if self.detail_error {
                 ui.colored_label(ui.visuals().warn_fg_color, "Cannot load this recording.");
@@ -213,8 +233,6 @@ impl Recordings {
         };
         let segments = detail["transcript"].as_array().cloned().unwrap_or_default();
         let summary = detail["summary"].as_str().map(str::to_owned);
-        let id = item["id"].as_i64().unwrap_or_default();
-        let working = self.working.get(&id).copied();
         let missing = item["missing"] == true;
         ui.horizontal(|ui| {
             for (tab, label) in [

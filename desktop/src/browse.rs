@@ -210,15 +210,6 @@ pub fn row(
     .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A detail header: title and weak subtitle.
-pub fn heading(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.add(egui::Label::new(RichText::new(title).heading()).wrap());
-    if !subtitle.is_empty() {
-        ui.weak(subtitle);
-    }
-    ui.add_space(4.);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -25,6 +25,7 @@ pub(crate) struct MemoryRow {
     pub text: String,
     pub scope: Option<String>,
     pub updated_at: String,
+    pub revision: i64,
 }
 
 pub(crate) struct MemoryEntry {
@@ -37,7 +38,7 @@ impl Catalog {
     /// Every memory with its id, newest first.
     pub(crate) fn list_memories(&self) -> Result<Vec<MemoryRow>> {
         let mut stmt = self.0.prepare(
-            "SELECT id, text, scope, updated_at FROM memory_entries
+            "SELECT id, text, scope, updated_at, revision FROM memory_entries
              ORDER BY updated_at DESC, id DESC",
         )?;
         Ok(stmt
@@ -47,6 +48,7 @@ impl Catalog {
                     text: row.get(1)?,
                     scope: row.get(2)?,
                     updated_at: row.get(3)?,
+                    revision: row.get(4)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)

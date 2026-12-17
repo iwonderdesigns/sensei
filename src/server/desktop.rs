@@ -35,6 +35,15 @@ pub(super) fn run() -> Result<()> {
             // The app shows the reason next to the recording.
             return print(result.unwrap_or_else(|error| json!({"error": format!("{error:#}")})));
         }
+        // Renaming and deleting report the reason beside the item, like generating.
+        "/v1/recordings/rename"
+        | "/v1/recordings/delete"
+        | "/v1/memory/delete"
+        | "/v1/notes/rename"
+        | "/v1/notes/delete" => {
+            let result = manage(path, &input["body"]);
+            return print(result.unwrap_or_else(|error| json!({"error": format!("{error:#}")})));
+        }
         "/v1/notes/destinations" => {
             return print(destinations(&notes::config::Config::open()?));
         }
@@ -118,9 +127,61 @@ fn memories(catalog: &Catalog) -> Result<Value> {
     let items: Vec<Value> = catalog
         .list_memories()?
         .into_iter()
-        .map(|m| json!({"id": m.id, "text": m.text, "scope": m.scope, "date": local_text(&m.updated_at)}))
+        .map(|m| {
+            json!({
+                "id": m.id,
+                "revision": m.revision,
+                "text": m.text,
+                "scope": m.scope,
+                "date": local_text(&m.updated_at),
+            })
+        })
         .collect();
     Ok(json!({"memories": items}))
+}
+
+/// Rename or delete a recording, note or memory. Returns the item's id.
+fn manage(path: &str, body: &Value) -> Result<Value> {
+    let number = || body["id"].as_i64().context("Missing id");
+    let text = |key: &str| body[key].as_str().with_context(|| format!("Missing {key}"));
+    match path {
+        "/v1/recordings/rename" => Catalog::open_default()?.set_name(number()?, text("name")?)?,
+        "/v1/recordings/delete" => delete_recording(
+            &Catalog::open_default()?,
+            number()?,
+            crate::backend::move_to_trash,
+        )?,
+        "/v1/memory/delete" => {
+            let revision = body["revision"].as_i64().context("Missing revision")?;
+            Catalog::open_default()?.delete_memory(number()?, revision)?
+        }
+        "/v1/notes/rename" => {
+            let provider = provider(text("destination")?)?;
+            let id = text("id")?;
+            // Keep the text as it is; only the title changes.
+            let note = provider.read(id)?;
+            provider.update(id, note.summary.updated, text("title")?, &note.markdown)?
+        }
+        "/v1/notes/delete" => provider(text("destination")?)?.delete(text("id")?)?,
+        _ => anyhow::bail!("Unknown operation"),
+    }
+    Ok(json!({"id": body["id"]}))
+}
+
+/// Move the recording's audio to the Trash, then remove it from the catalog,
+/// as the TUI does. A missing file is already gone.
+fn delete_recording(
+    catalog: &Catalog,
+    id: i64,
+    trash: fn(&std::path::Path) -> Result<()>,
+) -> Result<()> {
+    let path = find(catalog, id)?.path;
+    match std::fs::symlink_metadata(&path) {
+        Ok(_) => trash(&path)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    catalog.remove(id)
 }
 
 fn provider(destination: &str) -> Result<Box<dyn notes::provider::Provider>> {
@@ -332,6 +393,59 @@ mod tests {
         let error = transcribe(&mut catalog, id).unwrap_err().to_string();
         assert_eq!(error, "The recording’s WAV file is missing");
         assert!(transcribe(&mut catalog, id + 1).is_err());
+    }
+
+    #[test]
+    fn deleting_a_recording_trashes_its_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut catalog = Catalog::open_with_test_key(&dir.path().join("sensei.db")).unwrap();
+        let audio = dir.path().join("call.wav");
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 16_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        hound::WavWriter::create(&audio, spec)
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let id = catalog.import(&audio).unwrap();
+        catalog.set_name(id, "Standup").unwrap();
+        assert_eq!(list(&catalog).unwrap()["recordings"][0]["name"], "Standup");
+
+        let refuse: fn(&std::path::Path) -> Result<()> = |_| anyhow::bail!("Trash unavailable");
+        assert!(delete_recording(&catalog, id, refuse).is_err());
+        assert!(audio.exists());
+        assert_eq!(catalog.list().unwrap().len(), 1);
+
+        let trash: fn(&std::path::Path) -> Result<()> = |path| {
+            std::fs::rename(path, path.with_extension("trashed"))?;
+            Ok(())
+        };
+        delete_recording(&catalog, id, trash).unwrap();
+        assert!(!audio.exists());
+        assert!(catalog.list().unwrap().is_empty());
+        assert!(delete_recording(&catalog, id, trash).is_err());
+
+        // A recording whose file is already gone is only removed from the catalog.
+        let id = catalog.import(&audio.with_extension("trashed")).unwrap();
+        std::fs::remove_file(audio.with_extension("trashed")).unwrap();
+        delete_recording(&catalog, id, |_| panic!("missing files are not trashed")).unwrap();
+        assert!(catalog.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn memories_are_deleted_at_their_listed_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open_with_test_key(&dir.path().join("sensei.db")).unwrap();
+        catalog.add_memory("Note", None, "model", &[1.0]).unwrap();
+        let listed = memories(&catalog).unwrap();
+        let id = listed["memories"][0]["id"].as_i64().unwrap();
+        let revision = listed["memories"][0]["revision"].as_i64().unwrap();
+        assert!(catalog.delete_memory(id, revision + 1).is_err());
+        catalog.delete_memory(id, revision).unwrap();
+        assert_eq!(memories(&catalog).unwrap(), json!({"memories": []}));
     }
 
     #[test]
