@@ -6,8 +6,8 @@
     <key>CFBundleName</key><string>Sensei</string>
     <key>CFBundleExecutable</key><string>sensei-desktop</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>0.17.1</string>
-    <key>CFBundleShortVersionString</key><string>0.17.1</string>
+    <key>CFBundleVersion</key><string>0.18.0</string>
+    <key>CFBundleShortVersionString</key><string>0.18.0</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
