@@ -9,7 +9,7 @@ mod tray;
 use browse::{List, ListEvent};
 use editor::{Destinations, Draft, Outcome};
 use eframe::egui::{self, ViewportCommand as Window};
-use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use egui_commonmark::CommonMarkCache;
 use manage::{Action, Manage, Offer};
 use serde_json::{Value, json};
 use std::{
@@ -765,7 +765,7 @@ impl App {
                         .id_salt(("note", item["id"].to_string()))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            CommonMarkViewer::new().show(ui, &mut self.markdown, markdown);
+                            style::markdown(ui, &mut self.markdown, markdown);
                         });
                 }
                 None if self.note_error => {

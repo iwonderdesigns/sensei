@@ -3,7 +3,7 @@ use super::browse::{self, Badge, List, ListEvent};
 use super::manage::{Action, Manage, Offer};
 use super::style::{self, Tone, icon};
 use eframe::egui::{self, RichText};
-use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use egui_commonmark::CommonMarkCache;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -406,7 +406,7 @@ impl Recordings {
                         }
                         Tab::Summary => {
                             let body = summary.as_deref().unwrap_or_default();
-                            CommonMarkViewer::new().show(ui, &mut self.markdown, body);
+                            style::markdown(ui, &mut self.markdown, body);
                         }
                         Tab::Details => details(ui, &item, detail),
                     });

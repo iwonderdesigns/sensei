@@ -29,6 +29,15 @@ pub const META: f32 = 12.;
 const MONO: f32 = 13.;
 const ICON: f32 = 16.;
 
+pub fn markdown(ui: &mut Ui, cache: &mut egui_commonmark::CommonMarkCache, text: &str) {
+    ui.scope(|ui| {
+        // CommonMark's list text uses horizontal_wrapped, whose minimum row
+        // height comes from interact_size; markers use the body font height.
+        ui.spacing_mut().interact_size.y = ui.text_style_height(&TextStyle::Body);
+        egui_commonmark::CommonMarkViewer::new().show(ui, cache, text);
+    });
+}
+
 /// Add the Phosphor icon font. Call once for each new egui context.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -365,4 +374,55 @@ pub fn empty_state<R>(
         add(ui)
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_commonmark::CommonMarkCache;
+
+    #[test]
+    fn markdown_list_markers_align_with_first_text_row() {
+        for width in [180., 550.] {
+            for body in [
+                "- First item with enough words to wrap onto several lines in a narrow view.\n- Second item",
+                "- First item\n\n- Second item\n  - Nested item",
+                "1. First item with enough words to wrap onto several lines in a narrow view.\n2. Second item",
+            ] {
+                let ctx = egui::Context::default();
+                ctx.style_mut(configure);
+                let output = ctx.run(egui::RawInput::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.set_width(width);
+                        markdown(ui, &mut CommonMarkCache::default(), body);
+                        assert_eq!(ui.spacing().interact_size.y, BUTTON_HEIGHT);
+                    });
+                });
+                let mut marker_y = None;
+                let mut checked = 0;
+                for clipped in &output.shapes {
+                    match &clipped.shape {
+                        egui::Shape::Circle(circle) => marker_y = Some(circle.center.y),
+                        egui::Shape::Text(text)
+                            if text.galley.text() == "1." || text.galley.text() == "2." =>
+                        {
+                            marker_y = Some(text.pos.y + text.galley.rows[0].rect().center().y);
+                        }
+                        egui::Shape::Text(text) if !text.galley.text().trim().is_empty() => {
+                            if let Some(y) = marker_y.take() {
+                                let row_y = text.pos.y + text.galley.rows[0].rect().center().y;
+                                assert!(
+                                    (y - row_y).abs() <= 1.,
+                                    "marker {y}, text {row_y}, width {width}, {body:?}"
+                                );
+                                checked += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                assert!(checked >= 2, "did not inspect list markers");
+            }
+        }
+    }
 }
