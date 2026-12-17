@@ -3,6 +3,9 @@ use super::style::{self, Tone, icon};
 use eframe::egui;
 use serde_json::{Value, json};
 
+/// The most bytes a memory's text may hold.
+const MEMORY_LIMIT: usize = 1000;
+
 #[derive(Default)]
 pub struct Draft {
     pub body: String,
@@ -43,7 +46,7 @@ impl Draft {
             Ok(body)
         } else {
             let scope = self.detail.trim();
-            if text.len() > 1000 || scope.len() > 128 {
+            if text.len() > MEMORY_LIMIT || scope.len() > 128 {
                 return Err("Use up to 1,000 bytes for text and 128 for scope.");
             }
             Ok(json!({"text":text,"scope":(!scope.is_empty()).then_some(scope)}))
@@ -96,12 +99,16 @@ pub fn show(
     let is_note = note.is_some();
     let mut outcome = None;
     let mut ready = !draft.saving;
-    ui.label(style::title(if is_note {
-        "New note"
-    } else {
-        "New memory"
-    }));
-    ui.add_space(4.);
+    ui.horizontal(|ui| {
+        let (glyph, title) = if is_note {
+            (icon::NOTE_PENCIL, "New note")
+        } else {
+            (icon::BRAIN, "New memory")
+        };
+        let accent = style::accent_text(ui.visuals().dark_mode);
+        ui.label(egui::RichText::new(glyph).size(style::TITLE).color(accent));
+        ui.label(style::title(title));
+    });
     ui.add_enabled_ui(!draft.saving, |ui| {
         let mut destination = String::new();
         ui.horizontal(|ui| {
@@ -112,7 +119,8 @@ pub fn show(
                     destination = d.selected.clone();
                 }
                 None => {
-                    ui.label("Scope");
+                    ui.label(style::with_icon(icon::GLOBE_SIMPLE, "Scope"))
+                        .on_hover_text("Where agents use this memory");
                 }
             }
             let hint = if !is_note {
@@ -179,23 +187,33 @@ pub fn show(
                 });
         });
         ui.horizontal(|ui| {
-            if ui.button("Discard").clicked() {
+            if ui.button(style::with_icon(icon::X, "Discard")).clicked() {
                 outcome = Some(Outcome::Discard);
                 return;
             }
             if !is_note {
-                ui.weak(format!("{} / 1,000 bytes", draft.body.len()));
+                let used = draft.body.len();
+                let color = match used {
+                    0..900 => ui.visuals().weak_text_color(),
+                    900..=MEMORY_LIMIT => ui.visuals().warn_fg_color,
+                    _ => ui.visuals().error_fg_color,
+                };
+                ui.colored_label(color, format!("{used} / 1,000 bytes"));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if draft.saving {
-                    "Saving…"
-                } else if cfg!(target_os = "macos") {
-                    "Save   ⌘ Enter"
+                let label = if draft.saving { "Saving…" } else { "Save" };
+                let save = ui.add_enabled(ready, style::primary(icon::CHECK, label));
+                if draft.saving {
+                    ui.spinner();
                 } else {
-                    "Save   Ctrl Enter"
-                };
-                let save = style::primary(icon::CHECK, label);
-                if ui.add_enabled(ready, save).clicked() || submit && ready {
+                    let shortcut = if cfg!(target_os = "macos") {
+                        "⌘ Enter"
+                    } else {
+                        "Ctrl Enter"
+                    };
+                    ui.weak(shortcut);
+                }
+                if save.clicked() || submit && ready {
                     match draft.payload(is_note, &destination) {
                         Ok(body) => {
                             draft.error.clear();
