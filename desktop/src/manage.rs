@@ -74,66 +74,71 @@ impl Manage {
     ) -> Option<Action> {
         let mut action = None;
         let busy = self.busy.is_some();
-        if let Some((_, name)) = self.renaming.as_mut().filter(|(on, _)| on == id) {
-            let mut done = None;
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Cancel").clicked() {
-                        done = Some(false);
-                    }
-                    if ui.add(style::primary("", "Save")).clicked() {
-                        done = Some(true);
-                    }
-                    let field = ui.add(
-                        egui::TextEdit::singleline(name)
-                            .font(egui::TextStyle::Heading)
-                            .hint_text(title)
-                            .desired_width(f32::INFINITY),
-                    );
-                    if std::mem::take(&mut self.focus) {
-                        field.request_focus();
-                    }
-                    if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        done = Some(true);
-                    }
-                });
-            });
-            match done {
-                Some(true) => action = Some(Action::Rename(name.trim().to_owned())),
-                Some(false) => self.renaming = None,
-                None => {}
-            }
-        } else {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if offer.delete.is_some()
-                        && style::icon_button(ui, icon::TRASH, "Delete", !busy).clicked()
-                    {
-                        self.renaming = None;
-                        self.deleting = Some(id.clone());
-                    }
-                    if offer.rename
-                        && style::icon_button(ui, icon::PENCIL_SIMPLE, "Rename", !busy).clicked()
-                    {
-                        self.deleting = None;
-                        self.renaming = Some((id.clone(), title.to_owned()));
-                        self.focus = true;
-                    }
-                    if let Some(text) = offer.copy
-                        && style::icon_button(ui, icon::COPY, "Copy", true).clicked()
-                    {
-                        ui.ctx().copy_text(text.to_owned());
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add(egui::Label::new(style::title(title)).truncate());
+        // Keep the subtitle close to its title.
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            if let Some((_, name)) = self.renaming.as_mut().filter(|(on, _)| on == id) {
+                let mut done = None;
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Cancel").clicked() {
+                            done = Some(false);
+                        }
+                        if ui.add(style::primary("", "Save")).clicked() {
+                            done = Some(true);
+                        }
+                        let field = ui.add(
+                            egui::TextEdit::singleline(name)
+                                .font(egui::TextStyle::Heading)
+                                .hint_text(title)
+                                .desired_width(f32::INFINITY),
+                        );
+                        if std::mem::take(&mut self.focus) {
+                            field.request_focus();
+                        }
+                        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            done = Some(true);
+                        }
                     });
                 });
-            });
-        }
-        if !subtitle.is_empty() {
-            ui.weak(subtitle);
-        }
-        ui.add_space(4.);
+                match done {
+                    Some(true) => action = Some(Action::Rename(name.trim().to_owned())),
+                    Some(false) => self.renaming = None,
+                    None => {}
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if offer.delete.is_some()
+                            && style::icon_button(ui, icon::TRASH, "Delete", !busy).clicked()
+                        {
+                            self.renaming = None;
+                            self.deleting = Some(id.clone());
+                        }
+                        if offer.rename
+                            && style::icon_button(ui, icon::PENCIL_SIMPLE, "Rename", !busy)
+                                .clicked()
+                        {
+                            self.deleting = None;
+                            self.renaming = Some((id.clone(), title.to_owned()));
+                            self.focus = true;
+                        }
+                        if let Some(text) = offer.copy
+                            && style::icon_button(ui, icon::COPY, "Copy", true).clicked()
+                        {
+                            ui.ctx().copy_text(text.to_owned());
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(egui::Label::new(style::title(title)).truncate());
+                        });
+                    });
+                });
+            }
+            if !subtitle.is_empty() {
+                ui.weak(subtitle);
+            }
+        });
+        ui.add_space(12.);
         if let Some(prompt) = offer.delete
             && self.deleting.as_ref() == Some(id)
         {

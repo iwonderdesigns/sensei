@@ -268,3 +268,58 @@ pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
         });
     selected
 }
+
+/// Tabs within a page: icon and label, the open one in the accent with an
+/// underline, over a baseline that replaces a separator. `trailing` adds
+/// actions at the right of the row. Returns true when the open tab changed.
+pub fn underline_tabs<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    current: &mut T,
+    tabs: &[(T, &str, &str)],
+    trailing: impl FnOnce(&mut Ui),
+) -> bool {
+    let dark = ui.visuals().dark_mode;
+    let mut changed = false;
+    let mut underline = None;
+    let row = ui.horizontal(|ui| {
+        ui.set_min_height(BUTTON_HEIGHT);
+        ui.spacing_mut().item_spacing.x = 20.;
+        for &(tab, glyph, label) in tabs {
+            let open = *current == tab;
+            let mut text = RichText::new(with_icon(glyph, label));
+            text = if open {
+                text.strong().color(accent_text(dark))
+            } else {
+                text.color(ui.visuals().weak_text_color())
+            };
+            let response = ui
+                .add(
+                    egui::Label::new(text)
+                        .sense(egui::Sense::click())
+                        .selectable(false),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if open {
+                underline = Some(response.rect.x_range());
+            }
+            if response.clicked() && !open {
+                *current = tab;
+                changed = true;
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), trailing);
+    });
+    let rect = row.response.rect;
+    let y = rect.bottom() + 4.;
+    let painter = ui.painter();
+    painter.hline(
+        rect.x_range(),
+        y,
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+    if let Some(x) = underline {
+        painter.hline(x, y - 0.5, Stroke::new(2.0_f32, accent_text(dark)));
+    }
+    ui.add_space(10.);
+    changed
+}

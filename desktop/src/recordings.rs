@@ -237,25 +237,27 @@ impl Recordings {
         let segments = detail["transcript"].as_array().cloned().unwrap_or_default();
         let summary = detail["summary"].as_str().map(str::to_owned);
         let missing = item["missing"] == true;
-        ui.horizontal(|ui| {
-            for (tab, label) in [
-                (Tab::Transcript, "Transcript"),
-                (Tab::Summary, "Summary"),
-                (Tab::Details, "Details"),
-            ] {
-                ui.selectable_value(&mut self.tab, tab, label);
-            }
-            let copy = match self.tab {
-                Tab::Transcript if !segments.is_empty() => Some(transcript_text(&segments)),
-                Tab::Summary => summary.clone(),
-                _ => None,
-            };
-            let again = match self.tab {
-                Tab::Transcript if !segments.is_empty() && !missing => Some(TRANSCRIBE),
-                Tab::Summary if summary.is_some() => Some(SUMMARIZE),
-                _ => None,
-            };
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let copy = match self.tab {
+            Tab::Transcript if !segments.is_empty() => Some(transcript_text(&segments)),
+            Tab::Summary => summary.clone(),
+            _ => None,
+        };
+        let again = match self.tab {
+            Tab::Transcript if !segments.is_empty() && !missing => Some(TRANSCRIBE),
+            Tab::Summary if summary.is_some() => Some(SUMMARIZE),
+            _ => None,
+        };
+        let confirm = &mut self.confirm;
+        style::underline_tabs(
+            ui,
+            &mut self.tab,
+            &[
+                (Tab::Transcript, icon::TEXT_ALIGN_LEFT, "Transcript"),
+                (Tab::Summary, icon::SPARKLE, "Summary"),
+                (Tab::Details, icon::INFO, "Details"),
+            ],
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
                 if let Some(text) = copy
                     && style::icon_button(ui, icon::COPY, "Copy", true).clicked()
                 {
@@ -275,17 +277,16 @@ impl Recordings {
                             } else {
                                 "Ask the summary agent for a new summary"
                             },
-                            self.confirm != Some((path, id)),
+                            *confirm != Some((path, id)),
                         );
                         if regenerate.clicked() {
-                            self.confirm = Some((path, id));
+                            *confirm = Some((path, id));
                         }
                     }
                     (None, None) => {}
                 }
-            });
-        });
-        ui.separator();
+            },
+        );
         if let Some((path, _)) = self.confirm.filter(|&(_, on)| on == id) {
             let mut answer = None;
             let prompt = if path == TRANSCRIBE {

@@ -88,6 +88,14 @@ fn server_label(value: Option<&Value>) -> String {
     }
 }
 
+/// A memory's heading, from its scope. The text itself follows it.
+fn memory_title(scope: Option<&str>) -> String {
+    match scope.map(str::trim) {
+        None | Some("" | "Global" | "global") => "Global memory".into(),
+        Some(project) => format!("Memory for {project}"),
+    }
+}
+
 /// The first nonempty line, for a list row.
 fn first_line(text: &str) -> &str {
     text.lines()
@@ -815,10 +823,11 @@ impl App {
                 delete: Some("Delete this memory? This cannot be undone."),
                 copy: Some(text),
             };
+            let title = memory_title(item["scope"].as_str());
             if let Some(Action::Delete) = self.memory_manage.heading(
                 ui,
                 &item["id"],
-                item["scope"].as_str().unwrap_or("Global"),
+                &title,
                 item["date"].as_str().unwrap_or_default(),
                 offer,
             ) {
@@ -1161,6 +1170,12 @@ mod tests {
     fn first_line_skips_blank_lines() {
         assert_eq!(first_line("\n  Remember this \nmore"), "Remember this");
         assert_eq!(first_line(""), "");
+    }
+    #[test]
+    fn memory_title_names_the_scope() {
+        assert_eq!(memory_title(None), "Global memory");
+        assert_eq!(memory_title(Some("Global")), "Global memory");
+        assert_eq!(memory_title(Some("sensei")), "Memory for sensei");
     }
     #[test]
     fn server_label_reports_state() {
