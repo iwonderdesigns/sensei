@@ -48,12 +48,19 @@ fn server_lifecycle_is_scoped_to_the_catalog() {
     let first = run("restart");
     assert!(first.contains("running"));
     assert_eq!(first, run("status"));
-    assert!(!captured(command("test.db", "run")).status.success());
+    // Start leaves a running server alone, and a second one cannot serve.
+    assert_eq!(first, run("start"));
+    assert!(!captured(command("test.db", "serve")).status.success());
     let other = captured(command("other.db", "status"));
     assert!(String::from_utf8(other.stdout).unwrap().contains("stopped"));
     let second = run("restart");
     assert_ne!(first, second);
     assert_eq!(second, run("status"));
+    run("stop");
+    assert!(run("status").contains("stopped"));
+    let started = run("start");
+    assert!(started.contains("running"));
+    assert_ne!(second, started);
     run("stop");
     assert!(run("status").contains("stopped"));
     run("stop");

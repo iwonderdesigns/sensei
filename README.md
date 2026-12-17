@@ -256,7 +256,7 @@ search, and index status, configuration and sync.
 
 | Command | Behavior |
 | --- | --- |
-| `sensei server run` | Run in the foreground until Ctrl+C or a stop request. |
+| `sensei server start` | Launch a background server, unless one is already running. |
 | `sensei server status` | Show the running server’s process ID and version. |
 | `sensei server stop` | Ask the server to stop after the current source finishes. |
 | `sensei server restart` | Stop the current server, if any, and launch a background server. |

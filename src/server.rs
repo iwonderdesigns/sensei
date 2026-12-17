@@ -22,8 +22,8 @@ use std::{
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
-    /// Run scheduled services in the foreground
-    Run,
+    /// Start the server in the background, unless one is already running
+    Start,
     /// Show whether the server is running
     Status,
     /// Stop after the current source finishes
@@ -37,6 +37,9 @@ pub enum Command {
     },
     #[command(hide = true)]
     Desktop,
+    /// The background server process itself, as start and restart launch it.
+    #[command(hide = true)]
+    Serve,
 }
 
 struct Server {
@@ -49,7 +52,7 @@ impl Command {
         let server = Server::open()?;
         // Serialize explicit lifecycle changes with client auto-starts.
         let _gate = match self {
-            Self::Stop | Self::Restart => Some(server.startup_lock()?),
+            Self::Start | Self::Stop | Self::Restart => Some(server.startup_lock()?),
             _ => None,
         };
         match self {
@@ -71,10 +74,12 @@ impl Command {
                 println!("{status}");
             }
             Self::Desktop => desktop::run()?,
-            Self::Run => server.serve()?,
-            Self::Status | Self::Restart => {
+            Self::Serve => server.serve()?,
+            Self::Status | Self::Start | Self::Restart => {
                 if matches!(self, Self::Restart) {
                     server.stop()?;
+                }
+                if !matches!(self, Self::Status) && server.idle()? {
                     server.launch()?;
                 }
                 if server.idle()? {
@@ -319,7 +324,7 @@ impl Server {
             );
         }
         let mut child = cmd
-            .args(["server", "run"])
+            .args(["server", "serve"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -329,7 +334,7 @@ impl Server {
         loop {
             ensure!(
                 child.try_wait()?.is_none(),
-                "Server exited during startup. Run sensei server run for details"
+                "Server exited during startup. Run sensei server serve for details"
             );
             if self.pid() == Some(child.id()) && !self.idle()? {
                 // The adapter may outlive a server stopped by another client.
