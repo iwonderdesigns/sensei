@@ -7,6 +7,9 @@ use eframe::egui::{
 pub use egui_phosphor::regular as icon;
 
 pub const BUTTON_HEIGHT: f32 = 30.;
+/// The tab switch's height: a button inside its 3px track. Controls beside
+/// it match it.
+pub const BAR_HEIGHT: f32 = BUTTON_HEIGHT + 6.;
 pub const ACCENT: Color32 = Color32::from_rgb(16, 103, 216);
 pub const DANGER: Color32 = Color32::from_rgb(220, 53, 47);
 
@@ -226,7 +229,7 @@ pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
         Color32::from_black_alpha(16)
     };
     let active = if dark {
-        Color32::from_rgb(78, 79, 85)
+        Color32::from_rgb(86, 88, 96)
     } else {
         Color32::WHITE
     };

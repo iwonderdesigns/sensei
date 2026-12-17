@@ -71,9 +71,9 @@ A recording without a transcript offers **Transcribe** on its Transcript tab. Tr
 
 ## Recording
 
-The Recordings tab shows the current recording above the list: its elapsed time while capturing, a saving indicator while it finishes, and the last failure or partial file. Use **Record** for microphone and system audio, **System audio only** for playback alone, and **Stop** to finish. The tab also notices recordings started from the CLI or TUI.
+**Record**, beside the tabs, captures microphone and system audio from any tab. Open the arrow beside it and choose **Record system audio only** for playback alone. While a recording runs, the same place shows its elapsed time and **Stop**, then a saving indicator while it finishes. The window also notices recordings started from the CLI or TUI. If recording is unavailable or the last recording failed or saved a partial file, the Recordings tab says so above the list until you dismiss it.
 
-Use **System audio only** in the Recordings tab for playback without microphone input. **Start Recording** in the menu and the shortcut start both sources and stop either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
+Use **Record system audio only** for playback without microphone input. **Start Recording** in the menu and the shortcut start both sources and stop either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
 
 ```sh
 target/debug/sensei server recording

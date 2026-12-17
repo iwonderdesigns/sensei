@@ -129,6 +129,8 @@ struct App {
     session_at: Instant,
     pending: bool,
     stop_after_poll: Option<String>,
+    /// The recording notice the user dismissed.
+    dismissed: Option<String>,
     poll: Option<Instant>,
     server_checked: Option<Instant>,
 }
@@ -455,13 +457,156 @@ impl App {
         }
     }
 
-    /// Recording status and controls, above the recordings list.
-    fn recording_bar(&mut self, ctx: &egui::Context, background: egui::Color32) {
+    /// The recording control at the right of the top row: Record, with a menu
+    /// for system audio alone, or the running recording with its timer and
+    /// Stop. Returns the action to run.
+    fn record_control(&self, ui: &mut egui::Ui) -> Option<&'static str> {
         let session = &self.session;
-        let state = session["state"].as_str();
         let busy = self.pending;
         let mut action = None;
-        egui::TopBottomPanel::top("recording")
+        let state = session["state"].as_str();
+        if let Some("recording" | "starting" | "finalizing") = state {
+            egui::Frame::new()
+                .fill(style::DANGER.gamma_multiply(0.14))
+                .corner_radius(8)
+                // Inset Stop the way the tab switch insets its tabs.
+                .inner_margin(egui::Margin {
+                    left: 10,
+                    right: 3,
+                    top: 3,
+                    bottom: 3,
+                })
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(style::BUTTON_HEIGHT);
+                        match state {
+                            Some("recording") => {
+                                let seconds = session["seconds"].as_u64().unwrap_or_default()
+                                    + self.session_at.elapsed().as_secs();
+                                ui.label(
+                                    egui::RichText::new(icon::RECORD)
+                                        .size(16.)
+                                        .color(style::DANGER),
+                                );
+                                ui.label(
+                                    egui::RichText::new(recordings::clock(seconds as f64))
+                                        .monospace()
+                                        .strong(),
+                                );
+                                ui.ctx().request_repaint_after(Duration::from_millis(250));
+                            }
+                            Some("starting") => {
+                                ui.spinner();
+                                ui.label("Starting…");
+                            }
+                            _ => {
+                                ui.spinner();
+                                ui.label("Saving…");
+                                // Pad the right edge as Stop would.
+                                ui.add_space(7.);
+                            }
+                        }
+                        let stop = match state {
+                            Some("recording") => Some(style::danger(icon::STOP, "Stop")),
+                            Some("starting") => Some(style::danger(icon::X, "Cancel")),
+                            _ => None,
+                        };
+                        if let Some(stop) = stop
+                            && ui.add_enabled(!busy, stop).clicked()
+                        {
+                            action = Some("both");
+                        }
+                    });
+                });
+            return action;
+        }
+        if state == Some("idle") {
+            let available = session["available"] != false;
+            let tip = if available {
+                "Record the microphone and system audio"
+            } else {
+                session["error"]
+                    .as_str()
+                    .unwrap_or("Recording is unavailable")
+            };
+            // A split button, drawn right to left: the menu, then Record.
+            ui.spacing_mut().item_spacing.x = 1.;
+            let enabled = available && !busy;
+            let caret = style::primary(icon::CARET_DOWN, "")
+                .corner_radius(egui::CornerRadius {
+                    nw: 0,
+                    sw: 0,
+                    ne: 8,
+                    se: 8,
+                })
+                .min_size(egui::vec2(28., style::BAR_HEIGHT));
+            ui.add_enabled_ui(enabled, |ui| {
+                egui::containers::menu::MenuButton::from_button(caret).ui(ui, |ui| {
+                    let system = style::with_icon(icon::SPEAKER_HIGH, "Record system audio only");
+                    if ui.button(system).clicked() {
+                        action = Some("system");
+                    }
+                });
+            });
+            let record = style::primary(icon::RECORD, "Record")
+                .corner_radius(egui::CornerRadius {
+                    nw: 8,
+                    sw: 8,
+                    ne: 0,
+                    se: 0,
+                })
+                .min_size(egui::vec2(0., style::BAR_HEIGHT));
+            if ui
+                .add_enabled(enabled, record)
+                .on_hover_text(tip)
+                .on_disabled_hover_text(tip)
+                .clicked()
+            {
+                action = Some("both");
+            }
+        } else if busy {
+            ui.weak("Checking…");
+            ui.spinner();
+        } else {
+            let check = egui::Button::new(style::with_icon(icon::ARROW_CLOCKWISE, "Check"))
+                .min_size(egui::vec2(0., style::BAR_HEIGHT));
+            if ui
+                .add(check)
+                .on_hover_text("Recording status unknown. Check again.")
+                .clicked()
+            {
+                action = Some("check");
+            }
+        }
+        action
+    }
+
+    /// Why recording is unavailable or the last one went wrong, above the
+    /// recordings list until dismissed.
+    fn recording_notice(&mut self, ctx: &egui::Context, background: egui::Color32) {
+        let session = &self.session;
+        if session["state"] != "idle" {
+            return;
+        }
+        let error = session["error"].as_str();
+        let text = if session["available"] == false {
+            error.unwrap_or("Recording is unavailable").to_owned()
+        } else {
+            match session["outcome"].as_str() {
+                Some("failed") => match error {
+                    Some(e) => format!("The last recording failed: {e}"),
+                    None => "The last recording failed.".into(),
+                },
+                Some("partial") => "The last recording saved a partial file.".into(),
+                _ => return,
+            }
+        };
+        let key = format!("{}:{text}", session["id"]);
+        if self.dismissed.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        let mut dismiss = false;
+        egui::TopBottomPanel::top("recording-notice")
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
@@ -474,132 +619,12 @@ impl App {
                     }),
             )
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(style::card(ui.visuals().dark_mode))
-                    .stroke(ui.visuals().widgets.inactive.bg_stroke)
-                    .corner_radius(10)
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let warn = ui.visuals().warn_fg_color;
-                            match state {
-                                Some("recording") => {
-                                    let seconds = session["seconds"].as_u64().unwrap_or_default()
-                                        + self.session_at.elapsed().as_secs();
-                                    ui.label(
-                                        egui::RichText::new(icon::RECORD)
-                                            .size(16.)
-                                            .color(style::DANGER),
-                                    );
-                                    ui.strong("Recording");
-                                    ui.label(
-                                        egui::RichText::new(recordings::clock(seconds as f64))
-                                            .monospace(),
-                                    );
-                                    ctx.request_repaint_after(Duration::from_millis(250));
-                                }
-                                Some("starting") => {
-                                    ui.spinner();
-                                    ui.label("Starting recording…");
-                                }
-                                Some("finalizing") => {
-                                    ui.spinner();
-                                    ui.label("Saving recording…");
-                                }
-                                Some("idle") if session["available"] == false => {
-                                    ui.colored_label(
-                                        warn,
-                                        session["error"]
-                                            .as_str()
-                                            .unwrap_or("Recording unavailable"),
-                                    );
-                                }
-                                Some("idle") => match session["outcome"].as_str() {
-                                    Some("failed") => {
-                                        ui.colored_label(
-                                            warn,
-                                            match session["error"].as_str() {
-                                                Some(e) => format!("Last recording failed: {e}"),
-                                                None => "Last recording failed".into(),
-                                            },
-                                        );
-                                    }
-                                    Some("partial") => {
-                                        ui.colored_label(warn, "Partial file saved");
-                                    }
-                                    _ => {
-                                        ui.weak("Not recording");
-                                    }
-                                },
-                                _ if busy => {
-                                    ui.spinner();
-                                    ui.weak("Checking recording…");
-                                }
-                                _ => {
-                                    ui.weak("Recording status unknown");
-                                }
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| match state {
-                                    Some("recording" | "starting") => {
-                                        let stop = if state == Some("starting") {
-                                            style::danger(icon::X, "Cancel")
-                                        } else {
-                                            style::danger(icon::STOP, "Stop")
-                                        };
-                                        if ui.add_enabled(!busy, stop).clicked() {
-                                            action = Some("both");
-                                        }
-                                    }
-                                    Some("finalizing") => {}
-                                    Some("idle") if session["available"] != false => {
-                                        let record = style::primary(icon::RECORD, "Record");
-                                        if ui
-                                            .add_enabled(!busy, record)
-                                            .on_hover_text("Microphone and system audio")
-                                            .clicked()
-                                        {
-                                            action = Some("both");
-                                        }
-                                        if ui
-                                            .add_enabled(
-                                                !busy,
-                                                egui::Button::new(style::with_icon(
-                                                    icon::SPEAKER_HIGH,
-                                                    "System audio only",
-                                                )),
-                                            )
-                                            .clicked()
-                                        {
-                                            action = Some("system");
-                                        }
-                                    }
-                                    Some("idle") => {}
-                                    _ => {
-                                        if ui
-                                            .add_enabled(
-                                                !busy,
-                                                egui::Button::new(style::with_icon(
-                                                    icon::ARROW_CLOCKWISE,
-                                                    "Check",
-                                                )),
-                                            )
-                                            .clicked()
-                                        {
-                                            action = Some("check");
-                                        }
-                                    }
-                                },
-                            );
-                        });
-                    });
+                style::callout(ui, Tone::Warning, &text, |ui| {
+                    dismiss = ui.button("Dismiss").clicked();
+                });
             });
-        match action {
-            Some("check") => self.poll_status(),
-            Some(source) => self.record(source),
-            None => {}
+        if dismiss {
+            self.dismissed = Some(key);
         }
     }
 
@@ -872,15 +897,38 @@ impl eframe::App for App {
         }
         ctx.style_mut(style::configure);
         let background = style::background(ctx.style().visuals.dark_mode);
+        let mut record = None;
         egui::TopBottomPanel::top("mode")
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(background).inner_margin(16))
+            .frame(
+                egui::Frame::new()
+                    .fill(background)
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 12,
+                        bottom: 12,
+                    }),
+            )
             .show(ctx, |ui| {
-                if let Some(mode) = style::mode_switch(ui, self.mode) {
-                    self.quick = false;
-                    self.open(ctx, mode);
-                }
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        record = self.record_control(ui);
+                        ui.add_space(12.);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if let Some(mode) = style::mode_switch(ui, self.mode) {
+                                self.quick = false;
+                                self.open(ctx, mode);
+                            }
+                        });
+                    });
+                });
             });
+        match record {
+            Some("check") => self.poll_status(),
+            Some(source) => self.record(source),
+            None => {}
+        }
         let adding = match self.mode {
             Mode::Notes => self.adding[NOTE_SLOT],
             Mode::Memories => self.adding[MEMORY_SLOT],
@@ -888,12 +936,12 @@ impl eframe::App for App {
         };
         let submit =
             adding && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-        // Keep the recording status current while the Recordings tab is open.
-        if self.mode == Mode::Recordings && self.poll.is_none() && !self.pending {
+        // Keep the recording control current while the window is open.
+        if self.poll.is_none() && !self.pending {
             self.poll = Some(Instant::now() + Duration::from_secs(5));
         }
         if self.mode == Mode::Recordings {
-            self.recording_bar(ctx, background);
+            self.recording_notice(ctx, background);
         }
         match self.mode {
             Mode::Recordings => match self.recordings.show(ctx, background) {
@@ -1043,6 +1091,7 @@ impl App {
             session_at: Instant::now(),
             pending: true,
             stop_after_poll: None,
+            dismissed: None,
             poll: None,
             server_checked: Some(Instant::now()),
         })

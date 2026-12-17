@@ -95,7 +95,8 @@ export default function Desktop() {
       </p>
       <h2>Record system audio</h2>
       <p>
-        Choose <strong>System audio only</strong> in the Recordings tab to capture playback without a microphone.
+        Open the arrow beside <strong>Record</strong> at the top of the window and choose{" "}
+        <strong>Record system audio only</strong> to capture playback without a microphone.
         Check <a href="/recording">recording permissions</a> if capture fails.
         Quitting the companion leaves the recording running. Reopen the app or
         use the CLI to check its status and stop it.
