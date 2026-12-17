@@ -19,7 +19,7 @@ export default function Desktop() {
       </p>
       <Term lines={["sensei companion"]} />
       <p>
-        The editor stays closed until you choose Quick Note or Add Memory from the tray menu.
+        The editor stays closed until you choose Toggle Companion, Add Note or Add Memory from the tray menu.
         If the icon is missing, check that your desktop supports StatusNotifierItem tray icons.
         On Sway or Hyprland with Waybar, add <code>&quot;tray&quot;</code> to your existing
         <code> modules-right</code> list and reload Waybar. Right-click the icon to open the menu.
@@ -82,7 +82,7 @@ export default function Desktop() {
       ]} />
       <h2>macOS keyboard shortcuts</h2>
       <Keys rows={[
-        ["⌘⌥N", "Open Quick Note"],
+        ["⌘⌥N", "Open Add Note"],
         ["⌘⌥M", "Open Add Memory"],
         ["⌘⌥R", "Start microphone and system audio capture or stop the current recording"],
         ["⌘ Return", "Save the current draft"],
@@ -95,7 +95,7 @@ export default function Desktop() {
       </p>
       <h2>Record system audio</h2>
       <p>
-        Choose <strong>Record System Audio Only</strong> to capture playback without a microphone.
+        Choose <strong>System audio only</strong> in the Recordings tab to capture playback without a microphone.
         Check <a href="/recording">recording permissions</a> if capture fails.
         Quitting the companion leaves the recording running. Reopen the app or
         use the CLI to check its status and stop it.

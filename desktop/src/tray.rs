@@ -9,10 +9,9 @@ use tray_icon::{
 pub struct Tray {
     icon: TrayIcon,
     record: MenuItem,
-    system: MenuItem,
     menu: Menu,
     diagnostic: Option<MenuItem>,
-    server: MenuItem,
+    version: MenuItem,
     _manager: Option<GlobalHotKeyManager>,
     shortcut: String,
 }
@@ -24,6 +23,13 @@ fn icon() -> Icon {
     let bytes = include_bytes!("../icons/window.png");
     let image = eframe::icon_data::from_png_bytes(bytes).expect("valid Sensei tray icon");
     Icon::from_rgba(image.rgba, image.width, image.height).expect("valid icon dimensions")
+}
+
+/// The menu's last line: "Sensei Companion v1.2.3 (Server v1.2.3)".
+fn about(server: &str) -> String {
+    let version = super::VERSION;
+    let v = if version.starts_with('v') { "" } else { "v" };
+    format!("Sensei Companion {v}{version} ({server})")
 }
 
 impl Tray {
@@ -51,7 +57,16 @@ impl Tray {
             }
         };
         let menu = Menu::new();
-        for (action, name, key) in [("note", "Quick Note", "N"), ("memory", "Add Memory", "M")] {
+        menu.append(&MenuItem::with_id(
+            "toggle",
+            "Toggle Companion",
+            true,
+            None,
+        ))?;
+        let record = MenuItem::with_id("record", "Checking recording…", false, None);
+        let shortcut = register("record", "R");
+        menu.append(&record)?;
+        for (action, name, key) in [("memory", "Add Memory", "M"), ("note", "Add Note", "N")] {
             menu.append(&MenuItem::with_id(
                 action,
                 format!("{name}     {}", register(action, key)),
@@ -59,18 +74,6 @@ impl Tray {
                 None,
             ))?;
         }
-        menu.append(&MenuItem::with_id(
-            "library",
-            "Browse Recordings…",
-            true,
-            None,
-        ))?;
-        menu.append(&PredefinedMenuItem::separator())?;
-        let record = MenuItem::with_id("record", "Checking recording…", false, None);
-        let system = MenuItem::with_id("system", "Record System Audio Only", false, None);
-        let shortcut = register("record", "R");
-        menu.append(&record)?;
-        menu.append(&system)?;
         menu.append(&PredefinedMenuItem::separator())?;
         menu.append(&MenuItem::with_id(
             "quit",
@@ -79,13 +82,8 @@ impl Tray {
             None,
         ))?;
         menu.append(&PredefinedMenuItem::separator())?;
-        menu.append(&MenuItem::new(
-            format!("Sensei Companion {}", super::VERSION),
-            false,
-            None,
-        ))?;
-        let server = MenuItem::new("Server version checking…", false, None);
-        menu.append(&server)?;
+        let version = MenuItem::new(about("checking…"), false, None);
+        menu.append(&version)?;
         #[cfg(target_os = "macos")]
         let builder = TrayIconBuilder::new().with_icon_templated(icon());
         #[cfg(not(target_os = "macos"))]
@@ -122,17 +120,17 @@ impl Tray {
         Ok(Self {
             icon,
             record,
-            system,
             menu,
             diagnostic: None,
-            server,
+            version,
             _manager: manager,
             shortcut,
         })
     }
 
-    pub fn server_version(&self, text: &str) {
-        self.server.set_text(text);
+    /// Show the server's state beside the companion's version.
+    pub fn server_version(&self, server: &str) {
+        self.version.set_text(about(server));
     }
 
     pub fn status(
@@ -140,16 +138,14 @@ impl Tray {
         label: &str,
         timer: &str,
         enabled: bool,
-        idle: bool,
         error: Option<&str>,
     ) {
-        self.system.set_enabled(idle);
         if let Some(item) = self.diagnostic.take() {
             let _ = self.menu.remove(&item);
         }
         if let Some(reason) = error {
             let item = MenuItem::new(reason, false, None);
-            if self.menu.insert(&item, 4).is_ok() {
+            if self.menu.insert(&item, 2).is_ok() {
                 self.diagnostic = Some(item);
             }
         }

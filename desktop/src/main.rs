@@ -76,11 +76,11 @@ const SERVER: &str = "/v1/status";
 
 fn server_label(value: Option<&Value>) -> String {
     match value {
-        None => "Server version unknown".into(),
+        None => "Server unknown".into(),
         Some(v) if v["running"] == false => "Server not running".into(),
         Some(v) => format!(
             "Server {}",
-            v["version"].as_str().unwrap_or("version unknown")
+            v["version"].as_str().unwrap_or("unknown")
         ),
     }
 }
@@ -160,9 +160,10 @@ impl App {
                     self.adding[slot] = true;
                     self.open(ctx, mode);
                 }
-                "library" => {
+                "toggle" if self.visible => self.hide(ctx),
+                "toggle" => {
                     self.quick = false;
-                    self.open(ctx, Mode::Recordings);
+                    self.open(ctx, self.mode);
                 }
                 "quit" => {
                     self.quitting = true;
@@ -288,30 +289,14 @@ impl App {
         let seconds = v["seconds"].as_u64().unwrap_or_default();
         let time = format!("● {:02}:{:02}", seconds / 60, seconds % 60);
         let (label, timer, enabled) = match v["state"].as_str() {
-            Some("idle") if v["available"] == false => ("Recording unavailable", "", false),
-            Some("idle") => (
-                match v["outcome"].as_str() {
-                    Some("failed") if v["error"].is_null() => {
-                        "Recording failed · Retry Mic + System"
-                    }
-                    Some("partial") => "Partial file saved · Record again",
-                    _ => "Start Recording (Mic + System)",
-                },
-                "",
-                true,
-            ),
-            Some("starting") => ("Cancel Recording", "…", true),
+            Some("idle") if v["available"] == false => ("Recording Unavailable", "", false),
+            Some("idle") => ("Start Recording", "", true),
+            Some("starting") => ("Stop Recording", "…", true),
             Some("recording") => ("Stop Recording", time.as_str(), true),
-            Some("finalizing") => ("Saving recording…", "…", false),
+            Some("finalizing") => ("Saving Recording…", "…", false),
             _ => ("Check Recording Status", "?", true),
         };
-        self.tray.status(
-            label,
-            timer,
-            enabled,
-            v["state"] == "idle" && enabled,
-            v["error"].as_str(),
-        );
+        self.tray.status(label, timer, enabled, v["error"].as_str());
         if v["state"] != "idle" {
             self.poll = Some(Instant::now() + Duration::from_secs(if v.is_null() { 5 } else { 1 }));
         }
@@ -1059,7 +1044,7 @@ mod tests {
     }
     #[test]
     fn server_label_reports_state() {
-        assert_eq!(server_label(None), "Server version unknown");
+        assert_eq!(server_label(None), "Server unknown");
         assert_eq!(
             server_label(Some(&json!({"running":false}))),
             "Server not running"

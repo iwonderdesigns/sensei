@@ -44,7 +44,7 @@ The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a
 
 | Action | Shortcut |
 | --- | --- |
-| Quick Note | ⌘⌥N |
+| Add Note | ⌘⌥N |
 | Add Memory | ⌘⌥M |
 | Start or stop microphone and system recording | ⌘⌥R |
 | Save | ⌘ Return |
@@ -63,7 +63,7 @@ SENSEI_HOTKEY_RECORD=Cmd+Shift+R target/debug/Sensei.app/Contents/MacOS/sensei-d
 
 ## Browsing
 
-Choose **Browse Recordings…** from the menu to open the Recordings tab. Select a recording to read its transcript, its Markdown summary and its details. **Copy** copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
+Choose **Toggle Companion** from the menu to show or hide the window, then open the Recordings tab. Select a recording to read its transcript, its Markdown summary and its details. **Copy** copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
 
 A recording without a transcript offers **Transcribe** on its Transcript tab. Transcription runs on this computer, with Apple Speech on macOS and Whisper elsewhere. Once a recording has a transcript, its Summary tab offers **Summarize**. That sends the transcript to the agent chosen in the TUI under Settings → Agents → Summarize transcripts, saves the summary, and adds it to the default notes destination, just as the TUI does. **Regenerate**, beside **Copy**, does either again after you confirm. A new transcript removes the old summary, so you can summarize again. A new summary replaces the saved one and is added to Notes as a new note; the earlier note stays in Notes. Both keep running while you browse other recordings or hide the window, and the result appears above the tab when they finish.
 
@@ -71,7 +71,7 @@ A recording without a transcript offers **Transcribe** on its Transcript tab. Tr
 
 The Recordings tab shows the current recording above the list: its elapsed time while capturing, a saving indicator while it finishes, and the last failure or partial file. Use **Record** for microphone and system audio, **System audio only** for playback alone, and **Stop** to finish. The tab also notices recordings started from the CLI or TUI.
 
-Choose **Record System Audio Only** for playback without microphone input. The shortcut starts both sources and stops either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
+Use **System audio only** in the Recordings tab for playback without microphone input. **Start Recording** in the menu and the shortcut start both sources and stop either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
 
 ```sh
 target/debug/sensei server recording
@@ -106,7 +106,7 @@ global shortcuts. See [recording requirements](../README.md#requirements)
 and [saved-file transcription](../README.md#transcription).
 
 On Linux the companion starts with the editor closed. Right-click the Sensei
-tray icon and choose **Quick Note** or **Add Memory**. On Sway or Hyprland
+tray icon and choose **Toggle Companion**, **Add Note** or **Add Memory**. On Sway or Hyprland
 with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
 configuration and reload Waybar. The bar and Sensei must run in the same
 D-Bus user session. Run `sensei companion` in a terminal to check for a missing
