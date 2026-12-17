@@ -661,6 +661,7 @@ impl App {
                         item["title"].as_str().unwrap_or("Untitled"),
                         "",
                         item["date"].as_str().unwrap_or_default(),
+                        &[],
                         selected,
                     )
                 },
@@ -686,6 +687,7 @@ impl App {
         let mut outcome = None;
         let mut picked = false;
         let mut action = None;
+        let mut add = false;
         browse::center(ctx, background, |ui| {
             if self.adding[NOTE_SLOT] {
                 let mut d = Destinations {
@@ -705,7 +707,24 @@ impl App {
                 return;
             }
             let Some(item) = self.notes.current().cloned() else {
-                ui.centered_and_justified(|ui| ui.weak("Select a note"));
+                let list = &self.notes;
+                if list.items.is_empty() && !list.loading && list.error.is_empty() {
+                    add = style::empty_state(
+                        ui,
+                        Some(icon::NOTE),
+                        "No notes yet",
+                        &format!("Write one and it’s saved to {}.", self.notes_for),
+                        |ui| ui.add(style::primary(icon::PLUS, "New note")).clicked(),
+                    );
+                } else {
+                    style::empty_state(
+                        ui,
+                        Some(icon::NOTE),
+                        "No note selected",
+                        "Choose one from the list.",
+                        |_| {},
+                    );
+                }
                 return;
             };
             let prompt = format!(
@@ -761,6 +780,10 @@ impl App {
             };
             self.tx.request(path, body);
         }
+        if add {
+            self.adding[NOTE_SLOT] = true;
+            self.focus = true;
+        }
         self.save(true, outcome, ctx);
     }
 
@@ -782,6 +805,7 @@ impl App {
                         first_line(item["text"].as_str().unwrap_or_default()),
                         "",
                         &format!("{scope} · {date}"),
+                        &[],
                         selected,
                     )
                 },
@@ -802,6 +826,7 @@ impl App {
         }
         let mut outcome = None;
         let mut delete = None;
+        let mut add = false;
         browse::center(ctx, background, |ui| {
             if self.adding[MEMORY_SLOT] {
                 outcome = editor::show(
@@ -814,7 +839,24 @@ impl App {
                 return;
             }
             let Some(item) = self.memories.current() else {
-                ui.centered_and_justified(|ui| ui.weak("Select a memory"));
+                let list = &self.memories;
+                if list.items.is_empty() && !list.loading && list.error.is_empty() {
+                    add = style::empty_state(
+                        ui,
+                        Some(icon::BRAIN),
+                        "No memories yet",
+                        "Memories are facts and preferences Sensei keeps for your agents.",
+                        |ui| ui.add(style::primary(icon::PLUS, "New memory")).clicked(),
+                    );
+                } else {
+                    style::empty_state(
+                        ui,
+                        Some(icon::BRAIN),
+                        "No memory selected",
+                        "Choose one from the list.",
+                        |_| {},
+                    );
+                }
                 return;
             };
             let text = item["text"].as_str().unwrap_or_default();
@@ -848,6 +890,10 @@ impl App {
         if let Some(body) = delete {
             self.memory_manage.started(&body["id"], &Action::Delete);
             self.tx.request(MEMORY_DELETE, body);
+        }
+        if add {
+            self.adding[MEMORY_SLOT] = true;
+            self.focus = true;
         }
         self.save(false, outcome, ctx);
     }

@@ -163,27 +163,49 @@ pub fn center(ctx: &egui::Context, background: Color32, add: impl FnOnce(&mut Ui
         .show(ctx, add);
 }
 
-/// A selectable two-line row: title and trailing text, then weak details.
+/// A status shown as a small icon after a row's details.
+#[derive(Clone, Copy)]
+pub enum Badge {
+    /// An icon and what it means.
+    Icon(&'static str, &'static str),
+    /// A problem, in the warning color.
+    Warn(&'static str, &'static str),
+    /// Work in progress, shown as a spinner.
+    Busy(&'static str),
+}
+
+impl Badge {
+    fn label(self) -> &'static str {
+        match self {
+            Badge::Icon(_, label) | Badge::Warn(_, label) | Badge::Busy(label) => label,
+        }
+    }
+}
+
+/// A selectable two-line row: title and trailing text, then weak details
+/// and any badges. The row highlights on hover; its tooltip names the badges.
 pub fn row(
     ui: &mut Ui,
     id: &Value,
     title: &str,
     trailing: &str,
     meta: &str,
+    badges: &[Badge],
     selected: bool,
 ) -> egui::Response {
-    let fill = if selected {
-        ui.visuals().selection.bg_fill
-    } else {
-        Color32::TRANSPARENT
-    };
+    // Reserve the background so it can depend on hover, known only after layout.
+    let background = ui.painter().add(egui::Shape::Noop);
     let inner = egui::Frame::new()
-        .fill(fill)
-        .corner_radius(8)
         .inner_margin(egui::Margin::symmetric(10, 7))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.;
+            // Fixed line heights: right-to-left layouts would grow to a button's height.
+            let line = |height: f32| egui::vec2(ui.available_width(), height);
+            let title_line = line(style::BODY + 6.);
+            let meta_line = line(style::META + 6.);
+            let left = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(title_line, left, |ui| {
                 if !trailing.is_empty() {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.weak(trailing);
@@ -195,16 +217,67 @@ pub fn row(
                     ui.add(egui::Label::new(RichText::new(title).strong()).truncate());
                 }
             });
-            if !meta.is_empty() {
-                ui.add(egui::Label::new(RichText::new(meta).weak().small()).truncate());
+            if !meta.is_empty() || !badges.is_empty() {
+                ui.allocate_ui_with_layout(meta_line, left, |ui| {
+                    // Badges line up at the right, under the trailing text.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.;
+                        let weak = ui.visuals().weak_text_color();
+                        let warn = ui.visuals().warn_fg_color;
+                        for badge in badges.iter().rev() {
+                            match *badge {
+                                Badge::Icon(glyph, _) => {
+                                    ui.label(
+                                        RichText::new(glyph).size(style::META + 1.).color(weak),
+                                    );
+                                }
+                                Badge::Warn(glyph, _) => {
+                                    ui.label(
+                                        RichText::new(glyph).size(style::META + 1.).color(warn),
+                                    );
+                                }
+                                Badge::Busy(_) => {
+                                    ui.add(egui::Spinner::new().size(style::META));
+                                }
+                            }
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(meta).weak().small()).truncate());
+                        });
+                    });
+                });
             }
         });
-    ui.interact(
-        inner.response.rect,
-        ui.id().with(("row", id.to_string())),
-        egui::Sense::click(),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    let rect = inner.response.rect;
+    let mut response = ui
+        .interact(
+            rect,
+            ui.id().with(("row", id.to_string())),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if !badges.is_empty() {
+        let tip = badges
+            .iter()
+            .map(|b| b.label())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        response = response.on_hover_text(tip);
+    }
+    let fill = if selected {
+        ui.visuals().selection.bg_fill
+    } else if response.hovered() {
+        if ui.visuals().dark_mode {
+            Color32::from_white_alpha(10)
+        } else {
+            Color32::from_black_alpha(10)
+        }
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter()
+        .set(background, egui::epaint::RectShape::filled(rect, 8, fill));
+    response
 }
 
 #[cfg(test)]

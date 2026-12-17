@@ -1,5 +1,5 @@
 //! Browser for recordings, their transcripts and summaries.
-use super::browse::{self, List, ListEvent};
+use super::browse::{self, Badge, List, ListEvent};
 use super::manage::{Action, Manage, Offer};
 use super::style::{self, Tone, icon};
 use eframe::egui::{self, RichText};
@@ -163,25 +163,30 @@ impl Recordings {
                 "No recordings yet.",
                 &["name", "date"],
                 |ui, item, selected| {
-                    let mut meta = vec![item["date"].as_str().unwrap_or_default().to_owned()];
-                    if item["missing"] == true {
-                        meta.push("missing file".into());
-                    } else if item["status"] == "partial" {
-                        meta.push("partial".into());
+                    let id = item["id"].as_i64();
+                    let mut badges = vec![];
+                    if let Some(&path) = id.and_then(|id| self.working.get(&id)) {
+                        badges.push(Badge::Busy(working_label(path)));
+                    } else {
+                        if item["transcript"] == true {
+                            badges.push(Badge::Icon(icon::TEXT_ALIGN_LEFT, "Transcribed"));
+                        }
+                        if item["summary"] == true {
+                            badges.push(Badge::Icon(icon::SPARKLE, "Summarized"));
+                        }
                     }
-                    if let Some(&path) = item["id"].as_i64().and_then(|id| self.working.get(&id)) {
-                        meta.push(working_label(path).to_lowercase());
-                    } else if item["summary"] == true {
-                        meta.push("summary".into());
-                    } else if item["transcript"] == true {
-                        meta.push("transcript".into());
+                    if item["missing"] == true {
+                        badges.push(Badge::Warn(icon::FILE_DASHED, "Audio file missing"));
+                    } else if item["status"] == "partial" {
+                        badges.push(Badge::Warn(icon::WARNING, "Partial file"));
                     }
                     browse::row(
                         ui,
                         &item["id"],
                         item["name"].as_str().unwrap_or_default(),
                         &clock(item["duration"].as_f64().unwrap_or_default()),
-                        &meta.join(" · "),
+                        item["date"].as_str().unwrap_or_default(),
+                        &badges,
                         selected,
                     )
                 },
@@ -199,7 +204,23 @@ impl Recordings {
 
     fn detail_view(&mut self, ui: &mut egui::Ui) {
         let Some(item) = self.list.current().cloned() else {
-            ui.centered_and_justified(|ui| ui.weak("Select a recording"));
+            if self.list.items.is_empty() && !self.list.loading && self.list.error.is_empty() {
+                style::empty_state(
+                    ui,
+                    Some(icon::WAVEFORM),
+                    "No recordings yet",
+                    "Use Record at the top of the window to capture a meeting.",
+                    |_| {},
+                );
+            } else {
+                style::empty_state(
+                    ui,
+                    Some(icon::WAVEFORM),
+                    "No recording selected",
+                    "Choose one from the list.",
+                    |_| {},
+                );
+            }
             return;
         };
         let id = item["id"].as_i64().unwrap_or_default();
@@ -322,59 +343,76 @@ impl Recordings {
             };
             style::notice(ui, tone, &notice.text);
         }
-        let mut generate = None;
-        egui::ScrollArea::vertical()
-            .id_salt(("detail", item["id"].to_string(), self.tab as u8))
-            .auto_shrink([false, false])
-            .show(ui, |ui| match self.tab {
-                Tab::Transcript if segments.is_empty() => {
-                    if missing {
-                        ui.weak("No transcript, and the recording’s audio file is missing.");
-                    } else {
-                        ui.weak("No transcript yet.");
-                        generate = offer(ui, working, TRANSCRIBE);
-                    }
-                }
-                Tab::Transcript => {
-                    for segment in &segments {
-                        ui.horizontal_top(|ui| {
-                            ui.add_sized(
-                                [52., 18.],
-                                egui::Label::new(
-                                    RichText::new(clock(
-                                        segment["start"].as_f64().unwrap_or_default(),
-                                    ))
-                                    .monospace()
-                                    .weak(),
-                                ),
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    segment["text"].as_str().unwrap_or_default().trim(),
-                                )
-                                .wrap()
-                                .selectable(true),
-                            );
-                        });
-                    }
-                }
-                Tab::Summary => match &summary {
-                    Some(body) => {
-                        CommonMarkViewer::new().show(ui, &mut self.markdown, body);
-                    }
-                    None if segments.is_empty() => {
-                        ui.weak("Transcribe this recording before summarizing it.");
-                        if !missing {
-                            generate = offer(ui, working, TRANSCRIBE);
+        let generate = match self.tab {
+            Tab::Transcript if segments.is_empty() && missing => empty(
+                ui,
+                working,
+                icon::FILE_DASHED,
+                "No transcript",
+                "The recording’s audio file is missing.",
+                None,
+            ),
+            Tab::Transcript if segments.is_empty() => empty(
+                ui,
+                working,
+                icon::TEXT_ALIGN_LEFT,
+                "No transcript yet",
+                "Transcribe the audio on this computer.",
+                Some(TRANSCRIBE),
+            ),
+            Tab::Summary if summary.is_none() && segments.is_empty() => empty(
+                ui,
+                working,
+                icon::SPARKLE,
+                "No summary yet",
+                "Transcribe this recording before summarizing it.",
+                (!missing).then_some(TRANSCRIBE),
+            ),
+            Tab::Summary if summary.is_none() => empty(
+                ui,
+                working,
+                icon::SPARKLE,
+                "No summary yet",
+                "Your summary agent writes it from the transcript, and it’s added to Notes.",
+                Some(SUMMARIZE),
+            ),
+            _ => {
+                egui::ScrollArea::vertical()
+                    .id_salt(("detail", item["id"].to_string(), self.tab as u8))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.tab {
+                        Tab::Transcript => {
+                            for segment in &segments {
+                                ui.horizontal_top(|ui| {
+                                    ui.add_sized(
+                                        [52., 18.],
+                                        egui::Label::new(
+                                            RichText::new(clock(
+                                                segment["start"].as_f64().unwrap_or_default(),
+                                            ))
+                                            .monospace()
+                                            .weak(),
+                                        ),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            segment["text"].as_str().unwrap_or_default().trim(),
+                                        )
+                                        .wrap()
+                                        .selectable(true),
+                                    );
+                                });
+                            }
                         }
-                    }
-                    None => {
-                        ui.weak("No summary yet.");
-                        generate = offer(ui, working, SUMMARIZE);
-                    }
-                },
-                Tab::Details => details(ui, &item, detail),
-            });
+                        Tab::Summary => {
+                            let body = summary.as_deref().unwrap_or_default();
+                            CommonMarkViewer::new().show(ui, &mut self.markdown, body);
+                        }
+                        Tab::Details => details(ui, &item, detail),
+                    });
+                None
+            }
+        };
         if let Some(path) = generate {
             self.generate = Some((path, id));
         }
@@ -389,39 +427,52 @@ fn working_label(path: &str) -> &'static str {
     }
 }
 
-/// A button to start `path`, or progress while something runs for this
-/// recording. Returns the operation to start.
-fn offer(ui: &mut egui::Ui, working: Option<&str>, path: &'static str) -> Option<&'static str> {
-    ui.add_space(8.);
+/// An empty transcript or summary: progress while something runs for this
+/// recording, otherwise what is missing and a button to start `path`.
+/// Returns the operation to start.
+fn empty(
+    ui: &mut egui::Ui,
+    working: Option<&str>,
+    glyph: &str,
+    title: &str,
+    detail: &str,
+    path: Option<&'static str>,
+) -> Option<&'static str> {
     if let Some(running) = working {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(format!("{}…", working_label(running)));
-        });
-        ui.weak(if running == TRANSCRIBE {
+        let detail = if running == TRANSCRIBE {
             "This can take a few minutes for a long recording."
         } else {
             "Waiting for the summary agent."
-        });
+        };
+        style::empty_state(
+            ui,
+            None,
+            &format!("{}…", working_label(running)),
+            detail,
+            |_| {},
+        );
         return None;
     }
-    let (glyph, label, hint) = if path == TRANSCRIBE {
-        (
-            icon::TEXT_ALIGN_LEFT,
-            "Transcribe",
-            "Transcribe the audio on this computer",
-        )
-    } else {
-        (
-            icon::SPARKLE,
-            "Summarize",
-            "Send the transcript to the agent chosen in Settings → Agents, then add the summary to Notes",
-        )
-    };
-    ui.add(style::primary(glyph, label))
-        .on_hover_text(hint)
-        .clicked()
-        .then_some(path)
+    style::empty_state(ui, Some(glyph), title, detail, |ui| {
+        let path = path?;
+        let (glyph, label, hint) = if path == TRANSCRIBE {
+            (
+                icon::TEXT_ALIGN_LEFT,
+                "Transcribe",
+                "Transcribe the audio on this computer",
+            )
+        } else {
+            (
+                icon::SPARKLE,
+                "Summarize",
+                "Send the transcript to the agent chosen in Settings → Agents, then add the summary to Notes",
+            )
+        };
+        ui.add(style::primary(glyph, label))
+            .on_hover_text(hint)
+            .clicked()
+            .then_some(path)
+    })
 }
 
 fn details(ui: &mut egui::Ui, item: &Value, detail: &Value) {

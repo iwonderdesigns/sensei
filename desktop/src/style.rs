@@ -323,3 +323,37 @@ pub fn underline_tabs<T: PartialEq + Copy>(
     ui.add_space(10.);
     changed
 }
+
+/// A centered placeholder for empty content: a large muted icon, or a
+/// spinner when `icon` is None, a title, a line of explanation and any
+/// buttons. Draw it outside a scroll area so it can center vertically.
+pub fn empty_state<R>(
+    ui: &mut Ui,
+    icon: Option<&str>,
+    title: &str,
+    detail: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let height = ui.available_height();
+    let weak = ui.visuals().weak_text_color();
+    ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.;
+        ui.add_space((height * 0.22).max(12.));
+        match icon {
+            Some(glyph) => ui.label(
+                RichText::new(glyph)
+                    .size(40.)
+                    .color(weak.gamma_multiply(0.8)),
+            ),
+            None => ui.add(egui::Spinner::new().size(32.)),
+        };
+        ui.add_space(4.);
+        ui.label(RichText::new(title).size(16.).strong());
+        if !detail.is_empty() {
+            ui.add(egui::Label::new(RichText::new(detail).color(weak)).wrap());
+        }
+        ui.add_space(6.);
+        add(ui)
+    })
+    .inner
+}
