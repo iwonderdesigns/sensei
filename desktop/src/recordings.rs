@@ -162,6 +162,13 @@ impl Recordings {
                 false,
                 "No recordings yet.",
                 &["name", "date"],
+                // Transcribing reads the audio file, so it must stay until done.
+                |item| {
+                    !self.manage.busy()
+                        && !item["id"]
+                            .as_i64()
+                            .is_some_and(|id| self.working.contains_key(&id))
+                },
                 |ui, item, selected| {
                     let id = item["id"].as_i64();
                     let mut badges = vec![];
@@ -192,11 +199,14 @@ impl Recordings {
                 },
             );
         });
-        if let Some(ListEvent::Select(_)) = event {
+        if let Some(ListEvent::Select(_) | ListEvent::Delete { select: true, .. }) = event {
             self.confirm = None;
             self.manage.reset();
             self.detail = None;
             self.detail_error = false;
+        }
+        if let Some(ListEvent::Delete { id, .. }) = &event {
+            self.manage.confirm_delete(id);
         }
         browse::center(ctx, background, |ui| self.detail_view(ui));
         event

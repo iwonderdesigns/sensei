@@ -37,6 +37,17 @@ impl Manage {
         self.deleting = None;
     }
 
+    /// Whether a rename or delete is running.
+    pub fn busy(&self) -> bool {
+        self.busy.is_some()
+    }
+
+    /// Ask to confirm deleting `id`, as its Delete button does.
+    pub fn confirm_delete(&mut self, id: &Value) {
+        self.renaming = None;
+        self.deleting = Some(id.clone());
+    }
+
     /// Note a request the app sent for `id`.
     pub fn started(&mut self, id: &Value, action: &Action) {
         self.reset();
@@ -188,5 +199,18 @@ mod tests {
         manage.started(&json!("a"), &Action::Delete);
         assert_eq!(manage.error, None);
         assert_eq!(manage.finished(None), None);
+    }
+
+    #[test]
+    fn context_menu_asks_to_confirm_a_delete() {
+        let mut manage = Manage::default();
+        manage.renaming = Some((json!(1), "Old".into()));
+        manage.confirm_delete(&json!(2));
+        assert_eq!(manage.renaming, None);
+        assert_eq!(manage.deleting, Some(json!(2)));
+        assert!(!manage.busy());
+        manage.started(&json!(2), &Action::Delete);
+        assert!(manage.busy());
+        assert_eq!(manage.deleting, None);
     }
 }

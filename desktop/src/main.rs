@@ -665,6 +665,7 @@ impl App {
                 self.adding[NOTE_SLOT],
                 "No notes yet.",
                 &["title", "date"],
+                |_| !self.note_manage.busy(),
                 |ui, item, selected| {
                     browse::row(
                         ui,
@@ -692,6 +693,14 @@ impl App {
                 self.quick = false;
                 self.note_manage.reset();
                 self.read_note(id);
+            }
+            Some(ListEvent::Delete { id, select }) => {
+                if select {
+                    self.adding[NOTE_SLOT] = false;
+                    self.quick = false;
+                    self.read_note(id.clone());
+                }
+                self.note_manage.confirm_delete(&id);
             }
             None => {}
         }
@@ -807,6 +816,7 @@ impl App {
                 self.adding[MEMORY_SLOT],
                 "No memories yet.",
                 &["text", "scope", "date"],
+                |_| !self.memory_manage.busy(),
                 |ui, item, selected| {
                     let scope = item["scope"].as_str().unwrap_or("Global");
                     let date = item["date"].as_str().unwrap_or_default();
@@ -832,6 +842,11 @@ impl App {
                 self.adding[MEMORY_SLOT] = false;
                 self.quick = false;
                 self.memory_manage.reset();
+            }
+            Some(ListEvent::Delete { id, .. }) => {
+                self.adding[MEMORY_SLOT] = false;
+                self.quick = false;
+                self.memory_manage.confirm_delete(&id);
             }
             None => {}
         }
@@ -1027,7 +1042,7 @@ impl eframe::App for App {
         match self.mode {
             Mode::Recordings => match self.recordings.show(ctx, background) {
                 Some(ListEvent::Refresh) => self.load(Mode::Recordings),
-                Some(ListEvent::Select(id)) => {
+                Some(ListEvent::Select(id) | ListEvent::Delete { id, select: true }) => {
                     self.tx.request(recordings::DETAIL, recordings::ask(&id))
                 }
                 _ => {}

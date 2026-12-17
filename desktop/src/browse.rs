@@ -7,6 +7,12 @@ pub enum ListEvent {
     Refresh,
     Add,
     Select(Value),
+    /// Delete was chosen from a row's context menu. `select` is set when the
+    /// row was not already the selected one, and is now.
+    Delete {
+        id: Value,
+        select: bool,
+    },
 }
 
 /// Items from the CLI, identified by their `id` value (a number or a string).
@@ -55,6 +61,8 @@ impl List {
 
     /// Draw the search header and rows. `add` names the add button's action;
     /// `adding` clears the highlight while the editor replaces the details.
+    /// A row's context menu offers Delete, enabled where `deletable` allows.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -62,6 +70,7 @@ impl List {
         adding: bool,
         empty: &str,
         keys: &[&str],
+        deletable: impl Fn(&Value) -> bool,
         mut row: impl FnMut(&mut Ui, &Value, bool) -> egui::Response,
     ) -> Option<ListEvent> {
         let mut event = None;
@@ -97,12 +106,23 @@ impl List {
                 ui.spacing_mut().item_spacing.y = 4.;
                 for item in self.items.iter().filter(|i| matches(i, &self.filter, keys)) {
                     let selected = !adding && self.selected.as_ref() == Some(&item["id"]);
-                    if row(ui, item, selected).clicked() && !selected {
+                    let response = row(ui, item, selected);
+                    if response.clicked() && !selected {
                         event = Some(ListEvent::Select(item["id"].clone()));
                     }
+                    response.context_menu(|ui| {
+                        let delete = egui::Button::new(style::with_icon(icon::TRASH, "Delete…"));
+                        if ui.add_enabled(deletable(item), delete).clicked() {
+                            event = Some(ListEvent::Delete {
+                                id: item["id"].clone(),
+                                select: !selected,
+                            });
+                            ui.close();
+                        }
+                    });
                 }
             });
-        if let Some(ListEvent::Select(id)) = &event {
+        if let Some(ListEvent::Select(id) | ListEvent::Delete { id, .. }) = &event {
             self.selected = Some(id.clone());
         }
         event
