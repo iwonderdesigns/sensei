@@ -18,8 +18,8 @@ use ureq::tls::TlsConfig;
 
 use crate::cli::VERSION;
 
-const LATEST_RELEASE: &str = "https://api.github.com/repos/kshehadeh/sensei/releases/latest";
-const GITHUB_REPO: &str = "https://github.com/kshehadeh/sensei";
+const LATEST_RELEASE: &str = "https://api.github.com/repos/iwonderdesigns/sensei/releases/latest";
+const GITHUB_REPO: &str = "https://github.com/iwonderdesigns/sensei";
 
 #[derive(Deserialize)]
 struct Release {

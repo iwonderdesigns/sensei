@@ -160,7 +160,7 @@ changelog:
 
 release:
   github:
-    owner: kshehadeh
+    owner: iwonderdesigns
     name: sensei
   name_template: '{{ .Tag }}'
   extra_files:

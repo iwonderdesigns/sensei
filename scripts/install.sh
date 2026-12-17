@@ -61,7 +61,7 @@ main() {
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
-    releases=https://github.com/kshehadeh/sensei/releases
+    releases=https://github.com/iwonderdesigns/sensei/releases
     url=$(curl -fsSL -w '%{url_effective}' -o /dev/null "$releases/latest")
     tag=${url##*/}
     echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || die "invalid release tag"

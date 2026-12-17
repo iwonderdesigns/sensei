@@ -50,7 +50,7 @@ export default function Desktop() {
         On Apple Silicon Macs, the Homebrew cask
         installs the companion and links its bundled CLI. Launch the menu bar app when you need it.
       </p>
-      <Term lines={["brew install --cask kshehadeh/tap/sensei", "sensei companion"]} />
+      <Term lines={["brew install --cask iwonderdesigns/tap/sensei", "sensei companion"]} />
       <p>
         Using a standalone CLI newer than v0.12.0? Add the app to <code>~/Applications</code> without
         replacing the CLI. Repeat the install command to update the app.

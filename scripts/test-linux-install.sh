@@ -16,7 +16,7 @@ SH
 cat > "$work/bin/curl" <<'SH'
 #!/bin/sh
 case "$2" in
-    -w) echo https://github.com/kshehadeh/sensei/releases/tag/v1.2.3 ;;
+    -w) echo https://github.com/iwonderdesigns/sensei/releases/tag/v1.2.3 ;;
     *) cp "$fixtures/${2##*/}" "$4" ;;
 esac
 SH

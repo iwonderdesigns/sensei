@@ -26,7 +26,7 @@ On Apple Silicon, the Homebrew cask installs both
 starts when you open it.
 
 ```sh
-brew install --cask kshehadeh/tap/sensei
+brew install --cask iwonderdesigns/tap/sensei
 sensei companion
 ```
 
@@ -51,11 +51,11 @@ Homebrew users can upgrade the cask as usual. v0.12.0 was the last Intel Mac rel
 ## Install on Linux
 
 For x86-64 and ARM64 Linux with glibc, download the **sensei-bundle** DEB
-(Debian/Ubuntu) or RPM (Fedora) from [Releases](https://github.com/kshehadeh/sensei/releases)
+(Debian/Ubuntu) or RPM (Fedora) from [Releases](https://github.com/iwonderdesigns/sensei/releases)
 and open it in your software installer. Or run the installer from a terminal.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh | sh
 ```
 
 The script verifies the release SHA-256 checksum and uses APT or DNF with
@@ -66,7 +66,7 @@ needs a StatusNotifierItem tray host. Global shortcuts require X11.
 To choose a different installation, download the script and pass options.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh
+curl -fsSLO https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh
 sh install.sh --cli-only         # CLI, terminal UI and server
 sh install.sh --user             # CLI and companion without sudo
 sh install.sh --user --cli-only  # CLI only without sudo
@@ -86,7 +86,7 @@ User installs place binaries in `~/.local/lib/sensei` and links in
 
 ## Windows and manual Linux installs
 
-On Windows and Linux, [release archives](https://github.com/kshehadeh/sensei/releases)
+On Windows and Linux, [release archives](https://github.com/iwonderdesigns/sensei/releases)
 newer than v0.12.0 include the experimental desktop companion. Extract both
 executables into the same directory and run `sensei companion` from your PATH.
 To update the companion, quit it and replace both files from the new archive.
@@ -149,7 +149,7 @@ needed. Use a stable executable location for permissions, rather than switching
 between debug and release binaries.
 
 Run `sensei update` to install a newer stable release from
-[GitHub](https://github.com/kshehadeh/sensei/releases), or `sensei update --check`
+[GitHub](https://github.com/iwonderdesigns/sensei/releases), or `sensei update --check`
 to compare versions without installing anything.
 
 - For Homebrew installs, Sensei runs `brew update` and `brew upgrade` using
@@ -936,10 +936,10 @@ Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 Recording on Linux and Windows is experimental.
 macOS binaries are Developer ID signed and notarized using GoReleaser and Quill,
 with a microphone entitlement. Releases
-include `checksums.txt` and update the `sensei` cask in `kshehadeh/homebrew-tap`.
+include `checksums.txt` and update the `sensei` cask in `iwonderdesigns/homebrew-tap`.
 
 Before releasing, add these repository secrets in
-[sensei's Actions settings](https://github.com/kshehadeh/sensei/settings/secrets/actions):
+[sensei's Actions settings](https://github.com/iwonderdesigns/sensei/settings/secrets/actions):
 
 - `MACOS_SIGN_P12`: base64-encoded Developer ID Application `.p12` certificate.
 - `MACOS_SIGN_PASSWORD`: password for that certificate.

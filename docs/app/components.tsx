@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export const REPO = "https://github.com/kshehadeh/sensei";
+export const REPO = "https://github.com/iwonderdesigns/sensei";
 
 export type Line = string | { c: string } | { out: string };
 

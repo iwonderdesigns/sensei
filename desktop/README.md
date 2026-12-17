@@ -4,7 +4,7 @@
 
 On Linux, the [Linux installer](../README.md#install-on-linux) adds the companion to the application menu.
 
-For manual installs on Windows and Linux, extract both executables from a [release archive](https://github.com/kshehadeh/sensei/releases)
+For manual installs on Windows and Linux, extract both executables from a [release archive](https://github.com/iwonderdesigns/sensei/releases)
 newer than v0.12.0. Keep them together and run `.\sensei.exe tray` in PowerShell
 or `./sensei companion` on Linux. See [Windows and Linux](#windows-and-linux) for
 source builds and tray requirements.
@@ -12,7 +12,7 @@ source builds and tray requirements.
 ### macOS
 
 On Apple Silicon with macOS 15 or later, the Homebrew cask installs both the app and the CLI. Use
-`brew install --cask kshehadeh/tap/sensei`, then `sensei companion`.
+`brew install --cask iwonderdesigns/tap/sensei`, then `sensei companion`.
 
 With a standalone CLI newer than v0.12.0, run `sensei companion install` to install
 or update the signed app in `~/Applications`. Run `sensei companion` to open it.

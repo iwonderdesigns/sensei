@@ -96,7 +96,7 @@ export default function Home() {
           download and uses APT or DNF. Without either package manager it installs for your user.
         </p>
         <Term lines={[
-          "curl -fsSL https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh | sh",
+          "curl -fsSL https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh | sh",
           "sensei --version",
         ]} />
         <p>
@@ -105,7 +105,7 @@ export default function Home() {
         </p>
         <p>For a custom install, download the script and choose one of these options.</p>
         <Term lines={[
-          "curl -fsSLO https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/install.sh",
+          "curl -fsSLO https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh",
           { c: "CLI only, including the terminal workspace and server" },
           "sh install.sh --cli-only",
           { c: "CLI and desktop companion without sudo" },
@@ -122,7 +122,7 @@ export default function Home() {
         <h3>macOS with Homebrew</h3>
         <Term
           lines={[
-            "brew install --cask kshehadeh/tap/sensei",
+            "brew install --cask iwonderdesigns/tap/sensei",
             "brew install --cask 1password-cli   # if you don't have op yet",
             "sensei --version",
           ]}
@@ -137,8 +137,8 @@ export default function Home() {
         <Term
           lines={[
             "version=0.4.0",
-            'curl -LO "https://github.com/kshehadeh/sensei/releases/download/v$version/sensei_${version}_darwin_arm64.tar.gz"',
-            'curl -LO "https://github.com/kshehadeh/sensei/releases/download/v$version/checksums.txt"',
+            'curl -LO "https://github.com/iwonderdesigns/sensei/releases/download/v$version/sensei_${version}_darwin_arm64.tar.gz"',
+            'curl -LO "https://github.com/iwonderdesigns/sensei/releases/download/v$version/checksums.txt"',
             "shasum -a 256 -c --ignore-missing checksums.txt",
             'tar xzf "sensei_${version}_darwin_arm64.tar.gz" sensei',
             "install -m 0755 sensei ~/.local/bin/sensei",
@@ -154,7 +154,7 @@ export default function Home() {
         <Term
           lines={[
             { c: "requires Rust 1.88+, CMake, and Xcode Command Line Tools" },
-            "git clone https://github.com/kshehadeh/sensei.git && cd sensei",
+            "git clone https://github.com/iwonderdesigns/sensei.git && cd sensei",
             "cargo install --path . --locked",
           ]}
         />
@@ -182,7 +182,7 @@ export default function Home() {
       <section id="contribute">
         <h2>Contribute</h2>
         <p>
-          Issues and pull requests are welcome at <a href={REPO}>github.com/kshehadeh/sensei</a>.
+          Issues and pull requests are welcome at <a href={REPO}>github.com/iwonderdesigns/sensei</a>.
         </p>
         <Term
           lines={[

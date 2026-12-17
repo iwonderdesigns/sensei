@@ -7,11 +7,11 @@ disable-model-invocation: true
 
 # Release Sensei
 
-Use this workflow only in the sensei repository (`kshehadeh/sensei`). A release
+Use this workflow only in the sensei repository (`iwonderdesigns/sensei`). A release
 is started by pushing an annotated `vMAJOR.MINOR.PATCH` tag. The Release
 workflow then builds macOS, Linux, and Windows archives on a macOS runner,
 signs and notarizes the macOS binaries, publishes the GitHub Release, and
-updates the `sensei` cask in `kshehadeh/homebrew-tap`.
+updates the `sensei` cask in `iwonderdesigns/homebrew-tap`.
 
 ## Workflow
 
@@ -19,7 +19,7 @@ updates the `sensei` cask in `kshehadeh/homebrew-tap`.
 
    Confirm the root contains `Taskfile.yml`, `scripts/release.sh`,
    `.goreleaser.yml`, and `.github/workflows/release.yml`, and that `origin`
-   points to `kshehadeh/sensei`:
+   points to `iwonderdesigns/sensei`:
 
    ```sh
    git rev-parse --show-toplevel
@@ -118,9 +118,9 @@ updates the `sensei` cask in `kshehadeh/homebrew-tap`.
 
    ```sh
    git ls-remote --tags origin refs/tags/<tag>
-   gh run list -R kshehadeh/sensei --workflow release.yml --limit 3
-   gh run watch -R kshehadeh/sensei <run-id> --exit-status
-   gh release view <tag> -R kshehadeh/sensei
+   gh run list -R iwonderdesigns/sensei --workflow release.yml --limit 3
+   gh run watch -R iwonderdesigns/sensei <run-id> --exit-status
+   gh release view <tag> -R iwonderdesigns/sensei
    ```
 
    The run includes Apple notarization and can take 15 to 30 minutes. Confirm
