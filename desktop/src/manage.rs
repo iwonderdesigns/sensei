@@ -1,5 +1,6 @@
 //! Rename and delete for the selected item, shared by every tab.
-use eframe::egui::{self, Color32, RichText, Ui};
+use super::style::{self, Tone, icon};
+use eframe::egui::{self, Ui};
 use serde_json::Value;
 
 pub enum Action {
@@ -12,6 +13,8 @@ pub struct Offer<'a> {
     pub rename: bool,
     /// None when deleting is unavailable, such as while a recording is transcribed.
     pub delete: Option<&'a str>,
+    /// Text for the copy button, if the header offers one.
+    pub copy: Option<&'a str>,
 }
 
 /// One tab's rename and delete state. Only one request runs at a time.
@@ -78,7 +81,7 @@ impl Manage {
                     if ui.button("Cancel").clicked() {
                         done = Some(false);
                     }
-                    if ui.add(primary("Save")).clicked() {
+                    if ui.add(style::primary("", "Save")).clicked() {
                         done = Some(true);
                     }
                     let field = ui.add(
@@ -104,19 +107,25 @@ impl Manage {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if offer.delete.is_some()
-                        && ui.add_enabled(!busy, egui::Button::new("Delete")).clicked()
+                        && style::icon_button(ui, icon::TRASH, "Delete", !busy).clicked()
                     {
                         self.renaming = None;
                         self.deleting = Some(id.clone());
                     }
-                    if offer.rename && ui.add_enabled(!busy, egui::Button::new("Rename")).clicked()
+                    if offer.rename
+                        && style::icon_button(ui, icon::PENCIL_SIMPLE, "Rename", !busy).clicked()
                     {
                         self.deleting = None;
                         self.renaming = Some((id.clone(), title.to_owned()));
                         self.focus = true;
                     }
+                    if let Some(text) = offer.copy
+                        && style::icon_button(ui, icon::COPY, "Copy", true).clicked()
+                    {
+                        ui.ctx().copy_text(text.to_owned());
+                    }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(title).heading()).truncate());
+                        ui.add(egui::Label::new(style::title(title)).truncate());
                     });
                 });
             });
@@ -128,28 +137,19 @@ impl Manage {
         if let Some(prompt) = offer.delete
             && self.deleting.as_ref() == Some(id)
         {
-            egui::Frame::new()
-                .fill(ui.visuals().faint_bg_color)
-                .corner_radius(6)
-                .inner_margin(10)
-                .show(ui, |ui| {
-                    ui.label(prompt);
-                    ui.add_space(6.);
-                    ui.horizontal(|ui| {
-                        let delete = egui::Button::new(
-                            RichText::new("Delete").strong().color(Color32::WHITE),
-                        )
-                        .fill(Color32::from_rgb(220, 53, 47))
-                        .stroke(egui::Stroke::NONE);
-                        if ui.add_enabled(!busy, delete).clicked() {
-                            action = Some(Action::Delete);
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.deleting = None;
-                        }
-                    });
+            style::callout(ui, Tone::Danger, prompt, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!busy, style::danger(icon::TRASH, "Delete"))
+                        .clicked()
+                    {
+                        action = Some(Action::Delete);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.deleting = None;
+                    }
                 });
-            ui.add_space(6.);
+            });
         }
         if let Some((_, label)) = self.busy.as_ref().filter(|(on, _)| on == id) {
             ui.horizontal(|ui| {
@@ -158,16 +158,10 @@ impl Manage {
             });
         }
         if let Some((_, error)) = self.error.as_ref().filter(|(on, _)| on == id) {
-            ui.colored_label(ui.visuals().warn_fg_color, error);
+            style::notice(ui, Tone::Warning, error);
         }
         action
     }
-}
-
-fn primary(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
-        .fill(super::style::ACCENT)
-        .stroke(egui::Stroke::NONE)
 }
 
 #[cfg(test)]

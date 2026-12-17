@@ -1,14 +1,73 @@
+//! The window's look: fonts, type scale, colors and shared widgets.
 use super::Mode;
-use eframe::egui::{self, Color32, Frame, RichText, Stroke, Ui, vec2};
+use eframe::egui::{
+    self, Button, Color32, FontFamily, FontId, Frame, Response, RichText, Stroke, TextStyle, Ui,
+    vec2,
+};
+pub use egui_phosphor::regular as icon;
 
 pub const BUTTON_HEIGHT: f32 = 30.;
 pub const ACCENT: Color32 = Color32::from_rgb(16, 103, 216);
+pub const DANGER: Color32 = Color32::from_rgb(220, 53, 47);
+
+/// The type scale. Every text style comes from here.
+pub const TITLE: f32 = 20.;
+pub const BODY: f32 = 14.;
+pub const META: f32 = 12.;
+const MONO: f32 = 13.;
+const ICON: f32 = 16.;
+
+/// Add the Phosphor icon font. Call once for each new egui context.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    ctx.set_fonts(fonts);
+}
+
+/// The window background.
+pub fn background(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(31, 32, 35)
+    } else {
+        Color32::from_rgb(245, 245, 248)
+    }
+}
+
+/// A raised surface, such as a card or a text field.
+pub fn card(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(42, 43, 47)
+    } else {
+        Color32::WHITE
+    }
+}
 
 pub fn configure(style: &mut egui::Style) {
+    style.text_styles = [
+        (
+            TextStyle::Heading,
+            FontId::new(TITLE, FontFamily::Proportional),
+        ),
+        (TextStyle::Body, FontId::new(BODY, FontFamily::Proportional)),
+        (
+            TextStyle::Button,
+            FontId::new(BODY, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Small,
+            FontId::new(META, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(MONO, FontFamily::Monospace),
+        ),
+    ]
+    .into();
     style.spacing.interact_size.y = BUTTON_HEIGHT;
-    style.spacing.item_spacing = vec2(10., 12.);
+    style.spacing.item_spacing = vec2(8., 12.);
     style.spacing.button_padding = vec2(12., 5.);
     let visuals = &mut style.visuals;
+    let dark = visuals.dark_mode;
     let widgets = &mut visuals.widgets;
     for widget in [
         &mut widgets.inactive,
@@ -20,30 +79,142 @@ pub fn configure(style: &mut egui::Style) {
         widget.corner_radius = 8.into();
         widget.expansion = 0.;
     }
-    let (field, hint, edge) = if visuals.dark_mode {
+    // egui's default body text is too faint against these backgrounds.
+    let (text, hint, edge) = if dark {
         (
-            Color32::from_rgb(42, 43, 47),
-            Color32::from_gray(171),
+            Color32::from_gray(218),
+            Color32::from_gray(160),
             Color32::from_white_alpha(36),
         )
     } else {
         (
-            Color32::WHITE,
+            Color32::from_gray(36),
             Color32::from_gray(107),
             Color32::from_black_alpha(38),
         )
     };
-    if !visuals.dark_mode {
+    widgets.noninteractive.fg_stroke.color = text;
+    widgets.inactive.bg_stroke = Stroke::new(1.0_f32, edge);
+    if !dark {
         visuals.warn_fg_color = Color32::from_rgb(161, 63, 8);
     }
-    visuals.text_edit_bg_color = Some(field);
+    visuals.text_edit_bg_color = Some(card(dark));
     visuals.weak_text_color = Some(hint);
-    widgets.inactive.bg_stroke = Stroke::new(1.0_f32, edge);
-    visuals.selection.stroke.color = if visuals.dark_mode {
+    // One accent: selected rows and tabs are tints of it, focus rings are it.
+    visuals.selection.bg_fill = if dark {
+        Color32::from_rgb(29, 61, 104)
+    } else {
+        Color32::from_rgb(216, 231, 252)
+    };
+    visuals.selection.stroke.color = accent_text(dark);
+}
+
+/// The accent as text or an outline, readable on either background.
+pub fn accent_text(dark: bool) -> Color32 {
+    if dark {
         Color32::from_rgb(103, 174, 255)
     } else {
         ACCENT
+    }
+}
+
+/// An item's title, such as above its details.
+pub fn title(text: &str) -> RichText {
+    RichText::new(text).heading().strong()
+}
+
+/// A button label with a leading icon.
+pub fn with_icon(icon: &str, label: &str) -> String {
+    format!("{icon}  {label}")
+}
+
+fn filled(icon: &str, label: &str, fill: Color32) -> Button<'static> {
+    let text = match (icon.is_empty(), label.is_empty()) {
+        (true, _) => label.to_owned(),
+        (false, true) => icon.to_owned(),
+        (false, false) => with_icon(icon, label),
     };
+    Button::new(RichText::new(text).strong().color(Color32::WHITE))
+        .fill(fill)
+        .stroke(Stroke::NONE)
+}
+
+/// The main action in its area. Pass an empty icon for text alone, or an
+/// empty label for the icon alone.
+pub fn primary(icon: &str, label: &str) -> Button<'static> {
+    filled(icon, label, ACCENT)
+}
+
+/// An action that stops or removes something.
+pub fn danger(icon: &str, label: &str) -> Button<'static> {
+    filled(icon, label, DANGER)
+}
+
+/// A square button showing only an icon, framed on hover, with a tooltip.
+pub fn icon_button(ui: &mut Ui, icon: &str, tooltip: &str, enabled: bool) -> Response {
+    let button = Button::new(RichText::new(icon).size(ICON))
+        .frame_when_inactive(false)
+        .min_size(vec2(BUTTON_HEIGHT, BUTTON_HEIGHT));
+    ui.add_enabled(enabled, button)
+        .on_hover_text(tooltip)
+        .on_disabled_hover_text(tooltip)
+}
+
+#[derive(Clone, Copy)]
+pub enum Tone {
+    Success,
+    Warning,
+    Danger,
+}
+
+/// A message on a tinted background with an icon, then any buttons.
+pub fn callout<R>(ui: &mut Ui, tone: Tone, text: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let visuals = ui.visuals();
+    let (color, glyph) = match tone {
+        Tone::Success => (
+            if visuals.dark_mode {
+                Color32::from_rgb(87, 196, 110)
+            } else {
+                Color32::from_rgb(26, 127, 55)
+            },
+            icon::CHECK_CIRCLE,
+        ),
+        Tone::Warning => (visuals.warn_fg_color, icon::WARNING),
+        Tone::Danger => (
+            if visuals.dark_mode {
+                Color32::from_rgb(255, 120, 112)
+            } else {
+                DANGER
+            },
+            icon::WARNING_CIRCLE,
+        ),
+    };
+    let inner = Frame::new()
+        .fill(color.gamma_multiply(0.12))
+        .stroke(Stroke::new(1.0_f32, color.gamma_multiply(0.4)))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.label(RichText::new(glyph).size(ICON).color(color));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 8.;
+                    ui.add(egui::Label::new(text).wrap());
+                    add(ui)
+                })
+                .inner
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(4.);
+    inner
+}
+
+/// A callout with no buttons.
+pub fn notice(ui: &mut Ui, tone: Tone, text: &str) {
+    callout(ui, tone, text, |_| {});
 }
 
 pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
@@ -67,18 +238,18 @@ pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.;
                 let modes = [
-                    (Mode::Recordings, "Recordings"),
-                    (Mode::Notes, "Notes"),
-                    (Mode::Memories, "Memories"),
+                    (Mode::Recordings, icon::WAVEFORM, "Recordings"),
+                    (Mode::Notes, icon::NOTE, "Notes"),
+                    (Mode::Memories, icon::BRAIN, "Memories"),
                 ];
                 let width =
                     (ui.available_width() - 2. * (modes.len() - 1) as f32) / modes.len() as f32;
-                for (mode, label) in modes {
-                    let mut text = RichText::new(label).size(14.);
-                    if dark && mode == current {
-                        text = text.color(Color32::WHITE);
+                for (mode, glyph, label) in modes {
+                    let mut text = RichText::new(with_icon(glyph, label));
+                    if mode == current {
+                        text = text.strong();
                     }
-                    let mut button = egui::Button::new(text)
+                    let mut button = Button::new(text)
                         .selected(mode == current)
                         .stroke(Stroke::NONE);
                     if mode == current {

@@ -1,7 +1,8 @@
 //! Browser for recordings, their transcripts and summaries.
 use super::browse::{self, List, ListEvent};
 use super::manage::{Action, Manage, Offer};
-use eframe::egui::{self, Color32, RichText};
+use super::style::{self, Tone, icon};
+use eframe::egui::{self, RichText};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -209,6 +210,8 @@ impl Recordings {
             delete: working.is_none().then_some(
                 "Delete this recording? Its transcript and summary are removed, and its audio file moves to the Trash. Notes made from it stay.",
             ),
+            // Copy depends on the open tab, so it sits beside the tabs.
+            copy: None,
         };
         if let Some(action) = self.manage.heading(
             ui,
@@ -225,7 +228,7 @@ impl Recordings {
         }
         let Some(detail) = &self.detail else {
             if self.detail_error {
-                ui.colored_label(ui.visuals().warn_fg_color, "Cannot load this recording.");
+                style::notice(ui, Tone::Warning, "Cannot load this recording.");
             } else {
                 ui.weak("Loading…");
             }
@@ -254,7 +257,7 @@ impl Recordings {
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(text) = copy
-                    && ui.button("Copy").clicked()
+                    && style::icon_button(ui, icon::COPY, "Copy", true).clicked()
                 {
                     ui.ctx().copy_text(text);
                 }
@@ -264,16 +267,16 @@ impl Recordings {
                         ui.spinner();
                     }
                     (None, Some(path)) => {
-                        let regenerate = ui
-                            .add_enabled(
-                                self.confirm != Some((path, id)),
-                                egui::Button::new("Regenerate"),
-                            )
-                            .on_hover_text(if path == TRANSCRIBE {
+                        let regenerate = style::icon_button(
+                            ui,
+                            icon::ARROWS_CLOCKWISE,
+                            if path == TRANSCRIBE {
                                 "Transcribe the audio again"
                             } else {
                                 "Ask the summary agent for a new summary"
-                            });
+                            },
+                            self.confirm != Some((path, id)),
+                        );
                         if regenerate.clicked() {
                             self.confirm = Some((path, id));
                         }
@@ -285,32 +288,24 @@ impl Recordings {
         ui.separator();
         if let Some((path, _)) = self.confirm.filter(|&(_, on)| on == id) {
             let mut answer = None;
-            egui::Frame::new()
-                .fill(ui.visuals().faint_bg_color)
-                .corner_radius(6)
-                .inner_margin(10)
-                .show(ui, |ui| {
-                    ui.label(if path == TRANSCRIBE {
-                        "Replace this transcript? Its summary is removed too, so you can summarize the new transcript."
-                    } else {
-                        "Replace this summary? The new one is also added to Notes; the earlier note stays there."
-                    });
-                    ui.add_space(6.);
-                    ui.horizontal(|ui| {
-                        let replace = egui::Button::new(
-                            RichText::new("Replace").strong().color(Color32::WHITE),
-                        )
-                        .fill(super::style::ACCENT)
-                        .stroke(egui::Stroke::NONE);
-                        if ui.add(replace).clicked() {
-                            answer = Some(true);
-                        }
-                        if ui.button("Cancel").clicked() {
-                            answer = Some(false);
-                        }
-                    });
+            let prompt = if path == TRANSCRIBE {
+                "Replace this transcript? Its summary is removed too, so you can summarize the new transcript."
+            } else {
+                "Replace this summary? The new one is also added to Notes; the earlier note stays there."
+            };
+            style::callout(ui, Tone::Warning, prompt, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(style::primary(icon::ARROWS_CLOCKWISE, "Replace"))
+                        .clicked()
+                    {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
                 });
-            ui.add_space(6.);
+            });
             if let Some(replace) = answer {
                 self.confirm = None;
                 if replace {
@@ -319,13 +314,12 @@ impl Recordings {
             }
         }
         if let Some(notice) = self.notices.get(&id) {
-            let color = if notice.ok {
-                ui.visuals().text_color()
+            let tone = if notice.ok {
+                Tone::Success
             } else {
-                ui.visuals().warn_fg_color
+                Tone::Warning
             };
-            ui.colored_label(color, &notice.text);
-            ui.add_space(4.);
+            style::notice(ui, tone, &notice.text);
         }
         let mut generate = None;
         egui::ScrollArea::vertical()
@@ -410,18 +404,23 @@ fn offer(ui: &mut egui::Ui, working: Option<&str>, path: &'static str) -> Option
         });
         return None;
     }
-    let (label, hint) = if path == TRANSCRIBE {
-        ("Transcribe", "Transcribe the audio on this computer")
+    let (glyph, label, hint) = if path == TRANSCRIBE {
+        (
+            icon::TEXT_ALIGN_LEFT,
+            "Transcribe",
+            "Transcribe the audio on this computer",
+        )
     } else {
         (
+            icon::SPARKLE,
             "Summarize",
             "Send the transcript to the agent chosen in Settings → Agents, then add the summary to Notes",
         )
     };
-    let button = egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
-        .fill(super::style::ACCENT)
-        .stroke(egui::Stroke::NONE);
-    ui.add(button).on_hover_text(hint).clicked().then_some(path)
+    ui.add(style::primary(glyph, label))
+        .on_hover_text(hint)
+        .clicked()
+        .then_some(path)
 }
 
 fn details(ui: &mut egui::Ui, item: &Value, detail: &Value) {

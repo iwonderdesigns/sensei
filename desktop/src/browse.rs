@@ -1,4 +1,5 @@
 //! The list on the left and details on the right, shared by every tab.
+use super::style::{self, Tone, icon};
 use eframe::egui::{self, Color32, RichText, Ui};
 use serde_json::Value;
 
@@ -65,18 +66,14 @@ impl List {
     ) -> Option<ListEvent> {
         let mut event = None;
         ui.horizontal(|ui| {
-            let refresh = ui
-                .add_enabled(!self.loading, egui::Button::new("↻"))
-                .on_hover_text("Refresh");
-            if refresh.clicked() {
+            ui.spacing_mut().item_spacing.x = 6.;
+            if style::icon_button(ui, icon::ARROW_CLOCKWISE, "Refresh", !self.loading).clicked() {
                 event = Some(ListEvent::Refresh);
             }
             if let Some(label) = add {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let button =
-                        egui::Button::new(RichText::new("+").strong().color(Color32::WHITE))
-                            .fill(super::style::ACCENT)
-                            .stroke(egui::Stroke::NONE);
+                    let button = style::primary(icon::PLUS, "")
+                        .min_size(egui::vec2(style::BUTTON_HEIGHT, style::BUTTON_HEIGHT));
                     if ui.add(button).on_hover_text(label).clicked() {
                         event = Some(ListEvent::Add);
                     }
@@ -87,7 +84,7 @@ impl List {
             }
         });
         if !self.error.is_empty() {
-            ui.colored_label(ui.visuals().warn_fg_color, &self.error);
+            style::notice(ui, Tone::Warning, &self.error);
         }
         if self.loading && self.items.is_empty() {
             ui.weak("Loading…");
@@ -115,7 +112,7 @@ impl List {
 fn search(ui: &mut Ui, filter: &mut String) {
     ui.add(
         egui::TextEdit::singleline(filter)
-            .hint_text("Search")
+            .hint_text(style::with_icon(icon::MAGNIFYING_GLASS, "Search"))
             .margin(egui::Margin::symmetric(9, 6))
             .desired_width(f32::INFINITY),
     );

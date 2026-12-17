@@ -1,5 +1,5 @@
 //! The editor for a new note or memory, shown in place of the details.
-use super::style;
+use super::style::{self, Tone, icon};
 use eframe::egui;
 use serde_json::{Value, json};
 
@@ -96,7 +96,11 @@ pub fn show(
     let is_note = note.is_some();
     let mut outcome = None;
     let mut ready = !draft.saving;
-    ui.label(egui::RichText::new(if is_note { "New note" } else { "New memory" }).heading());
+    ui.label(style::title(if is_note {
+        "New note"
+    } else {
+        "New memory"
+    }));
     ui.add_space(4.);
     ui.add_enabled_ui(!draft.saving, |ui| {
         let mut destination = String::new();
@@ -128,7 +132,7 @@ pub fn show(
             );
         });
         if !draft.error.is_empty() {
-            ui.colored_label(ui.visuals().warn_fg_color, &draft.error);
+            style::notice(ui, Tone::Warning, &draft.error);
         }
         let id = ui.make_persistent_id(("body", is_note));
         let focused = *focus || ui.memory(|m| m.has_focus(id));
@@ -190,13 +194,7 @@ pub fn show(
                 } else {
                     "Save   Ctrl Enter"
                 };
-                let save = egui::Button::new(
-                    egui::RichText::new(label)
-                        .strong()
-                        .color(egui::Color32::WHITE),
-                )
-                .fill(style::ACCENT)
-                .stroke(egui::Stroke::NONE);
+                let save = style::primary(icon::CHECK, label);
                 if ui.add_enabled(ready, save).clicked() || submit && ready {
                     match draft.payload(is_note, &destination) {
                         Ok(body) => {

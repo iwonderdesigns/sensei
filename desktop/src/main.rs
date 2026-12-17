@@ -17,6 +17,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use style::{Tone, icon};
 
 const VERSION: &str = match option_env!("SENSEI_VERSION") {
     Some(version) => version,
@@ -473,27 +474,24 @@ impl App {
                     }),
             )
             .show(ctx, |ui| {
-                let dark = ui.visuals().dark_mode;
-                let card = if dark {
-                    egui::Color32::from_rgb(42, 43, 47)
-                } else {
-                    egui::Color32::WHITE
-                };
                 egui::Frame::new()
-                    .fill(card)
+                    .fill(style::card(ui.visuals().dark_mode))
                     .stroke(ui.visuals().widgets.inactive.bg_stroke)
                     .corner_radius(10)
                     .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            let red = egui::Color32::from_rgb(220, 53, 47);
                             let warn = ui.visuals().warn_fg_color;
                             match state {
                                 Some("recording") => {
                                     let seconds = session["seconds"].as_u64().unwrap_or_default()
                                         + self.session_at.elapsed().as_secs();
-                                    ui.colored_label(red, "●");
+                                    ui.label(
+                                        egui::RichText::new(icon::RECORD)
+                                            .size(16.)
+                                            .color(style::DANGER),
+                                    );
                                     ui.strong("Recording");
                                     ui.label(
                                         egui::RichText::new(recordings::clock(seconds as f64))
@@ -546,31 +544,18 @@ impl App {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| match state {
                                     Some("recording" | "starting") => {
-                                        let label = if state == Some("starting") {
-                                            "Cancel"
+                                        let stop = if state == Some("starting") {
+                                            style::danger(icon::X, "Cancel")
                                         } else {
-                                            "■  Stop"
+                                            style::danger(icon::STOP, "Stop")
                                         };
-                                        let stop = egui::Button::new(
-                                            egui::RichText::new(label)
-                                                .strong()
-                                                .color(egui::Color32::WHITE),
-                                        )
-                                        .fill(red)
-                                        .stroke(egui::Stroke::NONE);
                                         if ui.add_enabled(!busy, stop).clicked() {
                                             action = Some("both");
                                         }
                                     }
                                     Some("finalizing") => {}
                                     Some("idle") if session["available"] != false => {
-                                        let record = egui::Button::new(
-                                            egui::RichText::new("●  Record")
-                                                .strong()
-                                                .color(egui::Color32::WHITE),
-                                        )
-                                        .fill(style::ACCENT)
-                                        .stroke(egui::Stroke::NONE);
+                                        let record = style::primary(icon::RECORD, "Record");
                                         if ui
                                             .add_enabled(!busy, record)
                                             .on_hover_text("Microphone and system audio")
@@ -581,7 +566,10 @@ impl App {
                                         if ui
                                             .add_enabled(
                                                 !busy,
-                                                egui::Button::new("System audio only"),
+                                                egui::Button::new(style::with_icon(
+                                                    icon::SPEAKER_HIGH,
+                                                    "System audio only",
+                                                )),
                                             )
                                             .clicked()
                                         {
@@ -591,7 +579,13 @@ impl App {
                                     Some("idle") => {}
                                     _ => {
                                         if ui
-                                            .add_enabled(!busy, egui::Button::new("Check"))
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Button::new(style::with_icon(
+                                                    icon::ARROW_CLOCKWISE,
+                                                    "Check",
+                                                )),
+                                            )
                                             .clicked()
                                         {
                                             action = Some("check");
@@ -685,9 +679,11 @@ impl App {
                 "Delete this note from {}? Notion moves it to its trash.",
                 self.notes_for
             );
+            let markdown = self.note.as_ref().and_then(|n| n["markdown"].as_str());
             let offer = Offer {
                 rename: true,
                 delete: Some(&prompt),
+                copy: markdown,
             };
             if let Some(chosen) = self.note_manage.heading(
                 ui,
@@ -701,9 +697,6 @@ impl App {
             match &self.note {
                 Some(note) => {
                     let markdown = note["markdown"].as_str().unwrap_or_default();
-                    if ui.button("Copy").clicked() {
-                        ui.ctx().copy_text(markdown.to_owned());
-                    }
                     ui.separator();
                     egui::ScrollArea::vertical()
                         .id_salt(("note", item["id"].to_string()))
@@ -713,7 +706,7 @@ impl App {
                         });
                 }
                 None if self.note_error => {
-                    ui.colored_label(ui.visuals().warn_fg_color, "Cannot load this note.");
+                    style::notice(ui, Tone::Warning, "Cannot load this note.");
                 }
                 None => {
                     ui.weak("Loading…");
@@ -795,6 +788,7 @@ impl App {
             let offer = Offer {
                 rename: false,
                 delete: Some("Delete this memory? This cannot be undone."),
+                copy: Some(text),
             };
             if let Some(Action::Delete) = self.memory_manage.heading(
                 ui,
@@ -804,9 +798,6 @@ impl App {
                 offer,
             ) {
                 delete = Some(json!({"id": item["id"], "revision": item["revision"]}));
-            }
-            if ui.button("Copy").clicked() {
-                ui.ctx().copy_text(text.to_owned());
             }
             ui.separator();
             egui::ScrollArea::vertical()
@@ -880,11 +871,7 @@ impl eframe::App for App {
             self.load(self.mode);
         }
         ctx.style_mut(style::configure);
-        let background = if ctx.style().visuals.dark_mode {
-            egui::Color32::from_rgb(31, 32, 35)
-        } else {
-            egui::Color32::from_rgb(245, 245, 248)
-        };
+        let background = style::background(ctx.style().visuals.dark_mode);
         egui::TopBottomPanel::top("mode")
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(background).inner_margin(16))
@@ -1013,7 +1000,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Sensei",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(cc.egui_ctx.clone())?))),
+        Box::new(|cc| {
+            style::install_fonts(&cc.egui_ctx);
+            Ok(Box::new(App::new(cc.egui_ctx.clone())?))
+        }),
     )
 }
 
@@ -1089,6 +1079,7 @@ fn run_tray(options: eframe::NativeOptions) -> eframe::Result {
                 "Sensei",
                 options.clone(),
                 Box::new(|cc| {
+                    style::install_fonts(&cc.egui_ctx);
                     *app.tx.1.lock().unwrap() = cc.egui_ctx.clone();
                     Ok(Box::new(&mut app))
                 }),

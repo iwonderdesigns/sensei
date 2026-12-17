@@ -701,6 +701,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "egui-phosphor"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80049258178b29a9807b15b5bcf3d60722a22a91d03bc9316935dec5ed5ed2e0"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "egui-wgpu"
 version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2406,6 +2415,7 @@ version = "0.17.1"
 dependencies = [
  "dirs",
  "eframe",
+ "egui-phosphor",
  "egui_commonmark",
  "global-hotkey",
  "serde_json",
