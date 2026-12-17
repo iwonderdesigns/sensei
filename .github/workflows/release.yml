@@ -23,7 +23,7 @@ jobs:
       run: ${{ steps.ci.outputs.run }}
       missing: ${{ steps.ci.outputs.missing }}
       found: ${{ steps.ci.outputs.found }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 115
     permissions:
       contents: read
@@ -31,7 +31,7 @@ jobs:
       checks: read
     steps:
       - name: Check out full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -107,7 +107,7 @@ jobs:
       contents: write
       actions: read
     # ScreenCaptureKit's Swift bridge needs Apple's SDK and Swift toolchain.
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-26
     timeout-minutes: 150
     steps:
       - name: Check out full history
@@ -176,11 +176,11 @@ jobs:
     needs: release
     # The optional fill job can be skipped when CI supplied all binaries.
     if: ${{ !cancelled() && needs.release.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
       - name: Check out the cask publisher
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - name: Update the Homebrew cask
