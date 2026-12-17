@@ -959,13 +959,28 @@ impl eframe::App for App {
                 egui::Frame::new()
                     .fill(background)
                     .inner_margin(egui::Margin {
-                        left: 16,
+                        left: style::TOP_INSET.0,
                         right: 16,
-                        top: 12,
+                        top: style::TOP_INSET.1,
                         bottom: 12,
                     }),
             )
             .show(ctx, |ui| {
+                // The row's empty space moves the window, as a title bar would.
+                // Registered first, so the controls drawn over it take their clicks.
+                if cfg!(target_os = "macos") {
+                    let bar = ui.interact(
+                        ui.clip_rect(),
+                        ui.id().with("title-bar"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    if bar.double_clicked() {
+                        let zoomed = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                        ctx.send_viewport_cmd(Window::Maximized(!zoomed));
+                    } else if bar.drag_started() {
+                        ctx.send_viewport_cmd(Window::StartDrag);
+                    }
+                }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         record = self.record_control(ui);
@@ -1088,6 +1103,14 @@ fn main() -> eframe::Result {
     #[cfg(target_os = "macos")]
     let options = {
         let mut options = options;
+        // Draw under a transparent title bar, keeping only the window buttons,
+        // which then sit over the left of the top row.
+        options.viewport = options
+            .viewport
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+            .with_titlebar_buttons_shown(true);
         options.event_loop_builder = Some(Box::new(|builder| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder
@@ -1105,9 +1128,38 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             style::install_fonts(&cc.egui_ctx);
+            #[cfg(target_os = "macos")]
+            unified_title_bar(cc);
             Ok(Box::new(App::new(cc.egui_ctx.clone())?))
         }),
     )
+}
+
+/// Give the window an empty unified toolbar. Its taller title band moves the
+/// window buttons down, in line with the tab row drawn beneath them.
+#[cfg(target_os = "macos")]
+fn unified_title_bar(window: &impl raw_window_handle::HasWindowHandle) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSToolbar, NSView, NSWindowToolbarStyle};
+    use raw_window_handle::RawWindowHandle;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: the handle points at the window's live content view, which
+    // outlives this call on the main thread.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    let Some(window) = view.window() else {
+        return;
+    };
+    let toolbar = NSToolbar::new(mtm);
+    window.setToolbar(Some(&toolbar));
+    window.setToolbarStyle(NSWindowToolbarStyle::Unified);
 }
 
 impl App {

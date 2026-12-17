@@ -13,6 +13,15 @@ pub const BAR_HEIGHT: f32 = BUTTON_HEIGHT + 6.;
 pub const ACCENT: Color32 = Color32::from_rgb(16, 103, 216);
 pub const DANGER: Color32 = Color32::from_rgb(220, 53, 47);
 
+/// The top row's left and top margins. On macOS the window buttons sit over
+/// the row's left end, in place of a title bar, centered about 26px from the
+/// top in the unified toolbar's band; the 36px row is centered on them.
+pub const TOP_INSET: (i8, i8) = if cfg!(target_os = "macos") {
+    (84, 8)
+} else {
+    (16, 12)
+};
+
 /// The type scale. Every text style comes from here.
 pub const TITLE: f32 = 20.;
 pub const BODY: f32 = 14.;
