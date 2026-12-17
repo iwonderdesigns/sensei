@@ -176,6 +176,9 @@ impl App {
                     self.open(ctx, mode);
                 }
                 "toggle" if self.visible => self.hide(ctx),
+                // The tray icon was clicked: bring an open window to the front.
+                "raise" if self.visible => self.raise(ctx),
+                "raise" => {}
                 "toggle" => {
                     self.quick = false;
                     self.open(ctx, self.mode);
@@ -202,6 +205,7 @@ impl App {
     fn hide(&mut self, ctx: &egui::Context) {
         self.visible = false;
         self.quick = false;
+        self.tray.window_shown(false);
         ctx.send_viewport_cmd(Window::Visible(false));
     }
 
@@ -263,10 +267,17 @@ impl App {
         self.mode = mode;
         self.focus = true;
         self.visible = true;
+        self.tray.window_shown(true);
+        self.raise(ctx);
+        self.load(mode);
+    }
+
+    /// Show the window in front of other apps.
+    fn raise(&self, ctx: &egui::Context) {
         ctx.send_viewport_cmd(Window::Visible(true));
         ctx.send_viewport_cmd(Window::Minimized(false));
         ctx.send_viewport_cmd(Window::Focus);
-        self.load(mode);
+        ctx.request_repaint();
     }
 
     fn record(&mut self, source: &str) {
@@ -1167,6 +1178,8 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let tx = Sender(tx, Arc::new(Mutex::new(ctx)));
         let tray = tray::Tray::new(tx.clone())?;
+        // Windows opens the window at launch; elsewhere it starts hidden.
+        tray.window_shown(cfg!(windows));
 
         tx.request(STATUS, Value::Null);
         tx.request(SERVER, Value::Null);
@@ -1242,6 +1255,7 @@ fn run_tray(options: eframe::NativeOptions) -> eframe::Result {
             )?;
             *app.tx.1.lock().unwrap() = idle.clone();
             app.visible = false;
+            app.tray.window_shown(false);
             app.level = None;
         }
     }

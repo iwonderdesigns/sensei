@@ -8,6 +8,8 @@ use tray_icon::{
 
 pub struct Tray {
     icon: TrayIcon,
+    /// Shows or hides the window; its label says which.
+    window: MenuItem,
     record: MenuItem,
     menu: Menu,
     diagnostic: Option<MenuItem>,
@@ -23,6 +25,14 @@ fn icon() -> Icon {
     let bytes = include_bytes!("../icons/window.png");
     let image = eframe::icon_data::from_png_bytes(bytes).expect("valid Sensei tray icon");
     Icon::from_rgba(image.rgba, image.width, image.height).expect("valid icon dimensions")
+}
+
+fn window_label(shown: bool) -> &'static str {
+    if shown {
+        "Hide Companion"
+    } else {
+        "Show Companion"
+    }
 }
 
 /// The menu's last line: "Sensei Companion v1.2.3 (Server v1.2.3)".
@@ -57,7 +67,8 @@ impl Tray {
             }
         };
         let menu = Menu::new();
-        menu.append(&MenuItem::with_id("toggle", "Toggle Companion", true, None))?;
+        let window = MenuItem::with_id("toggle", window_label(false), true, None);
+        menu.append(&window)?;
         let record = MenuItem::with_id("record", "Checking recording…", false, None);
         let shortcut = register("record", "R");
         menu.append(&record)?;
@@ -99,21 +110,23 @@ impl Tray {
                 keys.send(Event::Action(action.to_string()));
             }
         }));
-        // Refresh the server version as the pointer reaches the tray, before the menu opens.
+        // Refresh the server version as the pointer reaches the tray, before the
+        // menu opens. A click also brings an open window to the front.
         let hover = tx.clone();
-        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-            if matches!(
-                event,
-                TrayIconEvent::Enter { .. } | TrayIconEvent::Click { .. }
-            ) {
+        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| match event {
+            TrayIconEvent::Enter { .. } => hover.send(Event::Action("server-version".into())),
+            TrayIconEvent::Click { .. } => {
                 hover.send(Event::Action("server-version".into()));
+                hover.send(Event::Action("raise".into()));
             }
+            _ => {}
         }));
         MenuEvent::set_event_handler(Some(Arc::new(move |event| {
             tx.send(Event::Action(event.id.0))
         })));
         Ok(Self {
             icon,
+            window,
             record,
             menu,
             diagnostic: None,
@@ -121,6 +134,12 @@ impl Tray {
             _manager: manager,
             shortcut,
         })
+    }
+
+    /// Name the menu's window item for what it will do: hide a shown window,
+    /// or show a hidden one.
+    pub fn window_shown(&self, shown: bool) {
+        self.window.set_text(window_label(shown));
     }
 
     /// Show the server's state beside the companion's version.

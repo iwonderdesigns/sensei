@@ -19,7 +19,7 @@ export default function Desktop() {
       </p>
       <Term lines={["sensei companion"]} />
       <p>
-        The editor stays closed until you choose Toggle Companion, Add Note or Add Memory from the tray menu.
+        The editor stays closed until you choose Show Companion, Add Note or Add Memory from the tray menu.
         If the icon is missing, check that your desktop supports StatusNotifierItem tray icons.
         On Sway or Hyprland with Waybar, add <code>&quot;tray&quot;</code> to your existing
         <code> modules-right</code> list and reload Waybar. Right-click the icon to open the menu.

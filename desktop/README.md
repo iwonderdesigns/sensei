@@ -63,7 +63,7 @@ SENSEI_HOTKEY_RECORD=Cmd+Shift+R target/debug/Sensei.app/Contents/MacOS/sensei-d
 
 ## Browsing
 
-Choose **Toggle Companion** from the menu to show or hide the window, then open the Recordings tab. Select a recording to read its transcript, its Markdown summary and its details. **Copy** copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
+Choose **Show Companion** from the menu to open the window, or **Hide Companion** to close it. Clicking the menu bar or tray icon while the window is open also brings it to the front. Then open the Recordings tab. Select a recording to read its transcript, its Markdown summary and its details. **Copy** copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
 
 **Rename** and **Delete** sit beside the selected item's title. Renaming a recording to a blank name shows its file name again. Renaming a note changes only its title. Deleting asks first. A deleted recording loses its transcript and summary, its audio file moves to the Trash, and notes made from its summary stay in Notes. Moving the audio to the Trash works only on macOS, so elsewhere a recording whose file still exists is not deleted. You can't delete a recording while it is being transcribed or summarized. A deleted note goes to Notion's trash. A deleted memory is gone for good. Memories can't be renamed because their text is the memory itself.
 
@@ -108,7 +108,7 @@ global shortcuts. See [recording requirements](../README.md#requirements)
 and [saved-file transcription](../README.md#transcription).
 
 On Linux the companion starts with the editor closed. Right-click the Sensei
-tray icon and choose **Toggle Companion**, **Add Note** or **Add Memory**. On Sway or Hyprland
+tray icon and choose **Show Companion**, **Add Note** or **Add Memory**. On Sway or Hyprland
 with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
 configuration and reload Waybar. The bar and Sensei must run in the same
 D-Bus user session. Run `sensei companion` in a terminal to check for a missing
