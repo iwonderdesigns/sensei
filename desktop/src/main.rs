@@ -78,10 +78,7 @@ fn server_label(value: Option<&Value>) -> String {
     match value {
         None => "Server unknown".into(),
         Some(v) if v["running"] == false => "Server not running".into(),
-        Some(v) => format!(
-            "Server {}",
-            v["version"].as_str().unwrap_or("unknown")
-        ),
+        Some(v) => format!("Server {}", v["version"].as_str().unwrap_or("unknown")),
     }
 }
 

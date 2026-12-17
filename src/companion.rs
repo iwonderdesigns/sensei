@@ -353,10 +353,9 @@ mod tests {
 
         assert!(migrate_launcher(&launcher, &executable, LAUNCHER)?);
         let migrated = fs::read_to_string(&launcher)?;
-        assert!(
-            migrated.contains(&format!("Exec=\"{}\" companion\n", executable.display())),
-            "{migrated}"
-        );
+        // Compare lines: a Windows checkout gives the template CRLF endings.
+        let exec = format!("Exec=\"{}\" companion", executable.display());
+        assert!(migrated.lines().any(|line| line == exec), "{migrated}");
         // Already current.
         assert!(!migrate_launcher(&launcher, &executable, LAUNCHER)?);
         Ok(())

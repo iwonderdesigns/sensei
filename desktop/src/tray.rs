@@ -57,12 +57,7 @@ impl Tray {
             }
         };
         let menu = Menu::new();
-        menu.append(&MenuItem::with_id(
-            "toggle",
-            "Toggle Companion",
-            true,
-            None,
-        ))?;
+        menu.append(&MenuItem::with_id("toggle", "Toggle Companion", true, None))?;
         let record = MenuItem::with_id("record", "Checking recording…", false, None);
         let shortcut = register("record", "R");
         menu.append(&record)?;
@@ -133,13 +128,7 @@ impl Tray {
         self.version.set_text(about(server));
     }
 
-    pub fn status(
-        &mut self,
-        label: &str,
-        timer: &str,
-        enabled: bool,
-        error: Option<&str>,
-    ) {
+    pub fn status(&mut self, label: &str, timer: &str, enabled: bool, error: Option<&str>) {
         if let Some(item) = self.diagnostic.take() {
             let _ = self.menu.remove(&item);
         }
