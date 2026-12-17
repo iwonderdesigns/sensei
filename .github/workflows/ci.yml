@@ -75,10 +75,12 @@ jobs:
           task version:check
           task fmt:check
           # Only the test copy of Sensei needs the temporary catalog key.
-          # Keep dependencies identical to the explicit release target.
+          # Keep lint dependencies identical to the explicit release target.
           args=(--locked --release --target "$HOST" --config profile.release.package.sensei.debug-assertions=true)
           cargo clippy "${args[@]}" --all-targets -- -D warnings
-          cargo test "${args[@]}"
+          # Linking each test binary with LTO dominates the test build, so
+          # tests skip it. Dependencies built this way are cached alongside.
+          cargo test "${args[@]}" --config profile.release.lto=false
           cargo build --manifest-path desktop/Cargo.toml --target-dir target --locked --release --target "$HOST"
       - name: Validate release configuration
         if: runner.os == 'Linux'

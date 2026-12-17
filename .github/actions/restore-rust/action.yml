@@ -15,9 +15,17 @@ runs:
   steps:
     - id: rust
       shell: bash
-      env:
-        LOCKS: ${{ hashFiles('Cargo.lock', 'Cargo.toml', 'desktop/Cargo.lock', 'desktop/Cargo.toml', '.cargo/config.toml') }}
+      # Every release bumps Sensei's own version, so leave it out of the key:
+      # a release then reuses the cache its commit's dependencies already have.
       run: |
+        LOCKS=$(awk '
+          { sub(/\r$/, "") }
+          FNR == 1 { own = 0; pkg = FILENAME ~ /Cargo[.]toml$/ }
+          pkg && /^version = / { pkg = 0; next }
+          /^name = "sensei(-desktop)?"$/ { own = 1; print; next }
+          own && /^version = / { own = 0; next }
+          { own = 0; print }
+        ' Cargo.lock Cargo.toml desktop/Cargo.lock desktop/Cargo.toml .cargo/config.toml | git hash-object --stdin)
         rustup default stable
         host=$(rustc -vV | awk '/^host:/ {print $2}' | tr -d '\r')
         version=$(rustc --version | cut -d' ' -f2)
