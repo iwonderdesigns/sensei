@@ -470,7 +470,7 @@ fn install_linux_archive(archive: &[u8], executable: &Path) -> Result<()> {
         fs::rename(&previous, &desktop).context("could not restore sensei-desktop")?;
         return Err(error);
     }
-    println!("Restart the Sensei server and desktop companion to use the update.");
+    println!("Run `sensei server restart` and `sensei companion restart` to use the update.");
     Ok(())
 }
 

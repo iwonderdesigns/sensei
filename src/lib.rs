@@ -3,6 +3,7 @@ pub mod audio;
 pub mod backend;
 pub mod catalog;
 pub mod cli;
+pub mod companion;
 mod console;
 pub mod mcp;
 mod memory;

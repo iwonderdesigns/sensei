@@ -871,7 +871,20 @@ impl eframe::App for App {
     }
 }
 
-fn instance_lock() -> std::io::Result<std::fs::File> {
+/// Holds the single-instance lock and records this process for
+/// `sensei companion stop` and `status`. Both live beside the catalog.
+struct Instance {
+    _lock: std::fs::File,
+    pid: std::path::PathBuf,
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.pid);
+    }
+}
+
+fn instance_lock() -> std::io::Result<Instance> {
     let catalog = std::env::var_os("SENSEI_CATALOG")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
@@ -880,21 +893,30 @@ fn instance_lock() -> std::io::Result<std::fs::File> {
     if let Some(parent) = catalog.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut path = catalog.into_os_string();
-    path.push(".desktop.lock");
+    let sidecar = |suffix: &str| {
+        let mut name = catalog.as_os_str().to_owned();
+        name.push(suffix);
+        std::path::PathBuf::from(name)
+    };
     let file = std::fs::File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .read(true)
-        .open(path)?;
+        .open(sidecar(".desktop.lock"))?;
     file.try_lock()?;
-    Ok(file)
+    // Windows blocks reads of a locked file, so the PID gets its own file.
+    // Write it whole before it appears, so a reader never sees a partial PID.
+    let pid = sidecar(".desktop.pid");
+    let staged = sidecar(".desktop.pid.tmp");
+    std::fs::write(&staged, std::process::id().to_string())?;
+    std::fs::rename(&staged, &pid)?;
+    Ok(Instance { _lock: file, pid })
 }
 
 fn main() -> eframe::Result {
     let _instance = match instance_lock() {
-        Ok(file) => file,
+        Ok(instance) => instance,
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
         Err(e) => return Err(eframe::Error::AppCreation(Box::new(e))),
     };

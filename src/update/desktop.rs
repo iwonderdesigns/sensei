@@ -114,13 +114,15 @@ pub(super) fn install(agent: &ureq::Agent, release: &Release) -> Result<()> {
     if replace {
         let installed = verify(&app).context("Refusing to replace an unrecognized application")?;
         if installed >= version {
-            println!("Sensei.app {installed} is already installed. Run sensei tray to launch it.");
+            println!(
+                "Sensei.app {installed} is already installed. Run sensei companion to launch it."
+            );
             return Ok(());
         }
     } else {
         ensure!(
             !Path::new("/Applications/Sensei.app").exists(),
-            "Sensei.app is already installed in /Applications. Run sensei tray to launch it."
+            "Sensei.app is already installed in /Applications. Run sensei companion to launch it."
         );
     }
     let name = archive_name(release, &version);
@@ -151,7 +153,7 @@ pub(super) fn install(agent: &ureq::Agent, release: &Release) -> Result<()> {
     );
     publish(&staged, &app, replace)?;
     println!(
-        "Installed Sensei {} at {}. Run sensei tray to launch it.",
+        "Installed Sensei {} at {}. Run sensei companion to launch it.",
         release.tag_name,
         app.display()
     );

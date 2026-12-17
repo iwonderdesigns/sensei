@@ -100,7 +100,7 @@ export default function Home() {
           "sensei --version",
         ]} />
         <p>
-          Open Sensei from the application menu or run <code>sensei tray</code>.
+          Open Sensei from the application menu or run <code>sensei companion</code>.
           See the <a href="/desktop#linux">desktop guide</a> for tray and audio requirements.
         </p>
         <p>For a custom install, download the script and choose one of these options.</p>

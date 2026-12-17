@@ -6,16 +6,16 @@ On Linux, the [Linux installer](../README.md#install-on-linux) adds the companio
 
 For manual installs on Windows and Linux, extract both executables from a [release archive](https://github.com/kshehadeh/sensei/releases)
 newer than v0.12.0. Keep them together and run `.\sensei.exe tray` in PowerShell
-or `./sensei tray` on Linux. See [Windows and Linux](#windows-and-linux) for
+or `./sensei companion` on Linux. See [Windows and Linux](#windows-and-linux) for
 source builds and tray requirements.
 
 ### macOS
 
 On Apple Silicon with macOS 15 or later, the Homebrew cask installs both the app and the CLI. Use
-`brew install --cask kshehadeh/tap/sensei`, then `sensei tray`.
+`brew install --cask kshehadeh/tap/sensei`, then `sensei companion`.
 
-With a standalone CLI newer than v0.12.0, run `sensei gui install` to install
-or update the signed app in `~/Applications`. Run `sensei gui` to open it.
+With a standalone CLI newer than v0.12.0, run `sensei companion install` to install
+or update the signed app in `~/Applications`. Run `sensei companion` to open it.
 You can also unzip the Apple Silicon app download from GitHub Releases in Finder.
 Quit the existing app before switching versions.
 
@@ -29,7 +29,16 @@ task desktop:dev
 
 Use `task desktop:build` to build the release app, `task desktop:run` to build and launch it, or `task desktop:install` to build and copy it to `/Applications/Sensei.app`. Quit the running companion before switching builds.
 
-With the updated CLI on your PATH, run `sensei tray` or `sensei gui` from any directory. On macOS the CLI finds Sensei.app beside the executable, in ~/Applications or in /Applications.
+With the updated CLI on your PATH, run `sensei companion` from any directory. On macOS the CLI finds Sensei.app beside the executable, in ~/Applications or in /Applications.
+
+Manage the running companion from the CLI:
+
+```sh
+sensei companion start    # launch it unless it is already running (same as sensei companion)
+sensei companion stop     # quit it
+sensei companion restart  # quit it and launch it again, such as after an update
+sensei companion status   # show whether it is running, and its PID
+```
 
 The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 
@@ -87,7 +96,7 @@ The build script signs locally with an ad hoc signature by default. Set `SENSEI_
 These builds are experimental. From the repository root, build matching binaries with
 `cargo build --locked --bin sensei` and
 `cargo build --locked --manifest-path desktop/Cargo.toml --target-dir target`.
-Keep both executables together and launch the companion with `target/debug/sensei tray`.
+Keep both executables together and launch the companion with `target/debug/sensei companion`.
 
 Use the tray menu or Ctrl+Alt+R to start and stop recording. Windows captures
 the default WASAPI playback device. Linux needs PulseAudio or PipeWire-Pulse
@@ -100,5 +109,5 @@ On Linux the companion starts with the editor closed. Right-click the Sensei
 tray icon and choose **Quick Note** or **Add Memory**. On Sway or Hyprland
 with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
 configuration and reload Waybar. The bar and Sensei must run in the same
-D-Bus user session. Run `sensei tray` in a terminal to check for a missing
+D-Bus user session. Run `sensei companion` in a terminal to check for a missing
 tray host on systems with `busctl`.

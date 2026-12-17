@@ -17,7 +17,7 @@ export default function Desktop() {
         Follow the <a href="/#install-linux">Linux installation guide</a> to install the bundle.
         Open Sensei from the application menu or launch the tray companion from a terminal.
       </p>
-      <Term lines={["sensei tray"]} />
+      <Term lines={["sensei companion"]} />
       <p>
         The editor stays closed until you choose Quick Note or Add Memory from the tray menu.
         If the icon is missing, check that your desktop supports StatusNotifierItem tray icons.
@@ -38,7 +38,7 @@ export default function Desktop() {
         <a href={`${REPO}/releases/latest`}>latest release</a>. Extract both executables into the same
         folder, then start the tray companion from PowerShell in that folder.
       </p>
-      <Term lines={[".\\sensei.exe tray"]} />
+      <Term lines={[".\\sensei.exe companion"]} />
       <p>
         Use the tray menu or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> to start or stop recording.
         Windows captures the default playback device. See{" "}
@@ -50,25 +50,36 @@ export default function Desktop() {
         On Apple Silicon Macs, the Homebrew cask
         installs the companion and links its bundled CLI. Launch the menu bar app when you need it.
       </p>
-      <Term lines={["brew install --cask kshehadeh/tap/sensei", "sensei tray"]} />
+      <Term lines={["brew install --cask kshehadeh/tap/sensei", "sensei companion"]} />
       <p>
         Using a standalone CLI newer than v0.12.0? Add the app to <code>~/Applications</code> without
         replacing the CLI. Repeat the install command to update the app.
       </p>
-      <Term lines={["sensei gui install", "sensei gui"]} />
+      <Term lines={["sensei companion install", "sensei companion"]} />
       <h2>Build from source on macOS</h2>
       <p>
         On macOS 15 or later, install
         Rust 1.92 or later and Xcode Command Line Tools, then run these commands
         from the root of the <a href={REPO}>Sensei repository</a>.
       </p>
-      <Term lines={["./scripts/build-desktop.sh", "./target/debug/sensei tray"]} />
+      <Term lines={["./scripts/build-desktop.sh", "./target/debug/sensei companion"]} />
       <p>
         With <a href="https://taskfile.dev/">Task</a> installed, use <code>task desktop:dev</code> to
         build and launch in one step. For a release build, use <code>task desktop:run</code> or
         install it in Applications with <code>task desktop:install</code>.
         Quit the companion before switching builds.
       </p>
+      <h2 id="manage">Start, stop and restart</h2>
+      <p>
+        Manage the running companion from the CLI on any platform. <code>sensei companion</code> on its
+        own is the same as <code>start</code>. Restart the companion after an update.
+      </p>
+      <Term lines={[
+        "sensei companion start",
+        "sensei companion stop",
+        "sensei companion restart",
+        "sensei companion status",
+      ]} />
       <h2>macOS keyboard shortcuts</h2>
       <Keys rows={[
         ["⌘⌥N", "Open Quick Note"],

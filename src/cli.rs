@@ -22,8 +22,16 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
-#[derive(Debug, Subcommand)]
-pub enum TrayCommand {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+pub enum CompanionCommand {
+    /// Launch the companion unless it is already running (the default)
+    Start,
+    /// Quit the running companion
+    Stop,
+    /// Quit any running companion and launch a new one
+    Restart,
+    /// Show whether the companion is running
+    Status,
     /// Install or update the signed Mac companion in ~/Applications
     Install,
 }
@@ -32,11 +40,10 @@ pub enum TrayCommand {
 pub enum Command {
     /// Open the full-screen Sensei workspace
     Tui,
-    /// Launch the optional desktop companion in the menu bar or system tray
-    #[command(visible_alias = "gui")]
-    Tray {
+    /// Manage the optional desktop companion in the menu bar or system tray
+    Companion {
         #[command(subcommand)]
-        command: Option<TrayCommand>,
+        command: Option<CompanionCommand>,
     },
     /// Record system playback, microphone input, or both to a WAV file
     Record(RecordArgs),
@@ -215,20 +222,34 @@ mod tests {
     #[test]
     fn workspace_and_existing_entry_points() {
         assert!(Cli::try_parse_from(["sensei"]).unwrap().command.is_none());
-        for name in ["tray", "gui"] {
+        assert!(matches!(
+            Cli::try_parse_from(["sensei", "companion"])
+                .unwrap()
+                .command,
+            Some(Command::Companion { command: None })
+        ));
+        for removed in ["tray", "gui"] {
+            assert!(Cli::try_parse_from(["sensei", removed]).is_err());
+        }
+        for (arg, expected) in [
+            ("start", CompanionCommand::Start),
+            ("stop", CompanionCommand::Stop),
+            ("restart", CompanionCommand::Restart),
+            ("status", CompanionCommand::Status),
+            ("install", CompanionCommand::Install),
+        ] {
             assert!(matches!(
-                Cli::try_parse_from(["sensei", name]).unwrap().command,
-                Some(Command::Tray { command: None })
-            ));
-            assert!(matches!(
-                Cli::try_parse_from(["sensei", name, "install"])
+                Cli::try_parse_from(["sensei", "companion", arg])
                     .unwrap()
                     .command,
-                Some(Command::Tray {
-                    command: Some(TrayCommand::Install)
-                })
+                Some(Command::Companion { command: Some(command) }) if command == expected
             ));
         }
+        let help = Cli::try_parse_from(["sensei", "--help"])
+            .unwrap_err()
+            .to_string();
+        assert!(help.contains("companion"), "{help}");
+        assert!(!help.contains("tray ") && !help.contains("gui"), "{help}");
         assert!(matches!(
             Cli::try_parse_from(["sensei", "tui"]).unwrap().command,
             Some(Command::Tui)

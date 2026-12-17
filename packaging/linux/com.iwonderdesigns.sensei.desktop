@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Sensei
-Comment=Launch the Sensei tray companion
-Exec=/usr/bin/sensei tray
+Comment=Launch the Sensei desktop companion
+Exec=/usr/bin/sensei companion
 Icon=com.iwonderdesigns.sensei
 Terminal=false
 Categories=Utility;AudioVideo;

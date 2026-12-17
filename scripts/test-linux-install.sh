@@ -40,7 +40,7 @@ test ! -e "$launcher"
 run
 run
 test -x "$bin/sensei-desktop"
-grep -F "Exec=\"$HOME/.local/lib/sensei/sensei\" tray" "$launcher"
+grep -F "Exec=\"$HOME/.local/lib/sensei/sensei\" companion" "$launcher"
 test -f "$XDG_DATA_HOME/icons/hicolor/128x128/apps/$id.png"
 echo corrupted >> "$fixtures/sensei_1.2.3_linux_amd64.tar.gz"
 if run; then exit 1; fi

@@ -27,15 +27,15 @@ starts when you open it.
 
 ```sh
 brew install --cask kshehadeh/tap/sensei
-sensei tray
+sensei companion
 ```
 
 Prefer just the CLI? Use the standalone ARM64 archive.
 To add the companion later, use a CLI newer than v0.12.0 and run
 
 ```sh
-sensei gui install
-sensei gui
+sensei companion install
+sensei companion
 ```
 
 The installer checks the latest stable GitHub release, verifies the ZIP
@@ -60,7 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/kshehadeh/sensei/main/scripts/insta
 
 The script verifies the release SHA-256 checksum and uses APT or DNF with
 sudo when available. Other systems get a user-local installation. Open
-**Sensei** from your application menu or run `sensei tray`. The companion
+**Sensei** from your application menu or run `sensei companion`. The companion
 needs a StatusNotifierItem tray host. Global shortcuts require X11.
 
 To choose a different installation, download the script and pass options.
@@ -88,7 +88,7 @@ User installs place binaries in `~/.local/lib/sensei` and links in
 
 On Windows and Linux, [release archives](https://github.com/kshehadeh/sensei/releases)
 newer than v0.12.0 include the experimental desktop companion. Extract both
-executables into the same directory and run `sensei tray` from your PATH.
+executables into the same directory and run `sensei companion` from your PATH.
 To update the companion, quit it and replace both files from the new archive.
 
 ## Requirements
