@@ -10,6 +10,8 @@ pub struct Tray {
     icon: TrayIcon,
     /// Shows or hides the window; its label says which.
     window: MenuItem,
+    /// Brings the shown window in front of other apps.
+    raise: MenuItem,
     record: MenuItem,
     menu: Menu,
     diagnostic: Option<MenuItem>,
@@ -69,6 +71,8 @@ impl Tray {
         let menu = Menu::new();
         let window = MenuItem::with_id("toggle", window_label(false), true, None);
         menu.append(&window)?;
+        let raise = MenuItem::with_id("raise", "Bring to Front", false, None);
+        menu.append(&raise)?;
         let record = MenuItem::with_id("record", "Checking recording…", false, None);
         let shortcut = register("record", "R");
         menu.append(&record)?;
@@ -111,13 +115,11 @@ impl Tray {
             }
         }));
         // Refresh the server version as the pointer reaches the tray, before the
-        // menu opens. A click also brings an open window to the front.
+        // menu opens. A click only opens the menu; Bring to Front raises the window.
         let hover = tx.clone();
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| match event {
-            TrayIconEvent::Enter { .. } => hover.send(Event::Action("server-version".into())),
-            TrayIconEvent::Click { .. } => {
-                hover.send(Event::Action("server-version".into()));
-                hover.send(Event::Action("raise".into()));
+            TrayIconEvent::Enter { .. } | TrayIconEvent::Click { .. } => {
+                hover.send(Event::Action("server-version".into()))
             }
             _ => {}
         }));
@@ -127,6 +129,7 @@ impl Tray {
         Ok(Self {
             icon,
             window,
+            raise,
             record,
             menu,
             diagnostic: None,
@@ -137,9 +140,10 @@ impl Tray {
     }
 
     /// Name the menu's window item for what it will do: hide a shown window,
-    /// or show a hidden one.
+    /// or show a hidden one. Only a shown window can be brought to the front.
     pub fn window_shown(&self, shown: bool) {
         self.window.set_text(window_label(shown));
+        self.raise.set_enabled(shown);
     }
 
     /// Show the server's state beside the companion's version.
@@ -153,7 +157,8 @@ impl Tray {
         }
         if let Some(reason) = error {
             let item = MenuItem::new(reason, false, None);
-            if self.menu.insert(&item, 2).is_ok() {
+            // Below the record item, which it explains.
+            if self.menu.insert(&item, 3).is_ok() {
                 self.diagnostic = Some(item);
             }
         }

@@ -176,7 +176,7 @@ impl App {
                     self.open(ctx, mode);
                 }
                 "toggle" if self.visible => self.hide(ctx),
-                // The tray icon was clicked: bring an open window to the front.
+                // Bring to Front, which the tray enables only while the window is shown.
                 "raise" if self.visible => self.raise(ctx),
                 "raise" => {}
                 "toggle" => {
