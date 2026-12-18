@@ -14,6 +14,19 @@ global-hotkey = "0.11"
 serde_json = "1"
 winit = "0.30"
 egui-phosphor = "0.10"
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+
+[features]
+screenshots = ["dep:image"]
+
+[[bin]]
+name = "sensei-desktop"
+path = "src/main.rs"
+
+[[bin]]
+name = "sensei-desktop-screenshots"
+path = "src/bin/sensei-desktop-screenshots.rs"
+required-features = ["screenshots"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

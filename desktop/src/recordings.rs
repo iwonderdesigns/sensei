@@ -52,6 +52,11 @@ impl Recordings {
     pub fn busy(&self) -> bool {
         !self.working.is_empty() || self.manage.busy() || self.action.is_some()
     }
+
+    #[cfg(feature = "screenshots")]
+    pub fn show_summary(&mut self) {
+        self.tab = Tab::Summary;
+    }
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour.

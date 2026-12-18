@@ -5,7 +5,7 @@
 On Linux, the [Linux installer](../README.md#install-on-linux) adds the companion to the application menu.
 
 For manual installs on Windows and Linux, extract both executables from a [release archive](https://github.com/iwonderdesigns/sensei/releases)
-newer than v0.12.0. Keep them together and run `.\sensei.exe tray` in PowerShell
+newer than v0.12.0. Keep them together and run `.\sensei.exe companion` in PowerShell
 or `./sensei companion` on Linux. See [Windows and Linux](#windows-and-linux) for
 source builds and tray requirements.
 
@@ -40,21 +40,23 @@ sensei companion restart  # quit it and launch it again
 sensei companion status   # show whether it is running, and its PID
 ```
 
-After an update the companion restarts itself, once its window is closed and no request or draft is in progress.
+After an update the companion restarts itself, once its window is closed, no request is running and no draft holds text. Recordings run in the server, so a restart never interrupts one.
 
-The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
+The app appears in the menu bar or system tray as a bearded teacher in a wide hat. On macOS it bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 
-| Action | Shortcut |
-| --- | --- |
-| Add Note | ⌘⌥N |
-| Add Memory | ⌘⌥M |
-| Start or stop microphone and system recording | ⌘⌥R |
-| Save | ⌘ Return |
-| Hide and keep the draft | Esc |
+The tray menu offers **Show Companion** / **Hide Companion**, **Bring to Front** (enabled while the window is open), **Start Recording** / **Stop Recording**, **Add Memory**, **Add Note**, **Quit Sensei Companion**, and the companion and server versions at the bottom. Clicking the icon opens the menu; use **Bring to Front** to raise an open window above other apps. Registered global shortcuts appear right-aligned in the menu as native accelerators.
 
-The window has three tabs: **Recordings**, **Notes** and **Memories**. Each shows a searchable list on the left and the selected item on the right. Use **+** in the Notes or Memories list to write a new one in place of the details. The capture shortcuts open the editor directly and keep the window above other apps until you save, discard or hide it. Saving from a shortcut hides the window; otherwise the new item is selected in its list.
+| Action | macOS | Windows / Linux (X11) |
+| --- | --- | --- |
+| Add Note | ⌘⌥N | Ctrl+Alt+N |
+| Add Memory | ⌘⌥M | Ctrl+Alt+M |
+| Start or stop microphone and system recording | ⌘⌥R | Ctrl+Alt+R |
+| Save | ⌘ Enter | Ctrl+Enter |
+| Hide and keep the draft | Esc | Esc |
 
-Notes accept Markdown. Leave the title blank to use the first nonempty line. With several notes connections, choose which one to browse above the list; new notes go to the same destination. Memories default to global scope. Enter a project name to narrow the scope. Each editor keeps its own draft in memory until saved, discarded or quit. If a save is unconfirmed, check the destination before retrying.
+The window has three tabs: **Recordings**, **Notes** and **Memories**. On macOS, the close, minimize and zoom buttons sit at the left of the top row beside the tabs; drag empty space in that row to move the window, or double-click to zoom it. Each tab shows a searchable list on the left (with a refresh button and word filter) and the selected item on the right. Empty lists, selections, transcripts and summaries show a prompt with the action that fills them. Use **+** in the Notes or Memories list to write a new one in place of the details. The capture shortcuts and **Add Note** / **Add Memory** menu items open the editor directly and keep the window above other apps until you save, discard or hide it. Saving from a shortcut hides the window; otherwise the new item is selected in its list.
+
+Notes accept Markdown. Leave the title blank to use the first nonempty line. With several notes connections, choose which one to browse above the list; new notes go to the same destination. Memories default to global scope and show a live byte counter up to 1,000 bytes. Enter a project name to narrow the scope. Each editor keeps its own draft in memory until saved, discarded or quit. If a save is unconfirmed, check the destination before retrying.
 
 The menu remains available when a shortcut conflicts. To change shortcuts, launch the executable with environment variables. For example, after quitting the companion, run
 
@@ -65,17 +67,17 @@ SENSEI_HOTKEY_RECORD=Cmd+Shift+R target/debug/Sensei.app/Contents/MacOS/sensei-d
 
 ## Browsing
 
-Choose **Show Companion** from the menu to open the window, or **Hide Companion** to close it. Clicking the menu bar or tray icon while the window is open also brings it to the front. Then open the Recordings tab. Select a recording to read its transcript, its Markdown summary and its details. **Copy** copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
+Choose **Show Companion** from the menu to open the window, **Bring to Front** to raise an open window, or **Hide Companion** to close it. In **Recordings**, each row shows its duration, date and status icons (transcribed, summarized, partial file, missing audio file, or a spinner while working). Select a recording to read its **Transcript**, Markdown **Summary** and **Details** underline tabs. The **Copy** icon button copies the open transcript, summary, note or memory. The recordings list refreshes when a recording finishes. Browsing recordings and memories reads the catalog directly, and browsing notes reads the notes connection, so neither starts the server.
 
-**Rename** and **Delete** sit beside the selected item's title. Renaming a recording to a blank name shows its file name again. Renaming a note changes only its title. Deleting asks first. A deleted recording loses its transcript and summary, its audio file moves to the Trash, and notes made from its summary stay in Notes. Moving the audio to the Trash works only on macOS, so elsewhere a recording whose file still exists is not deleted. You can't delete a recording while it is being transcribed or summarized. A deleted note goes to Notion's trash. A deleted memory is gone for good. Memories can't be renamed because their text is the memory itself.
+Icon buttons beside the selected item's title offer **Rename** (for recordings and notes) and **Delete** (for recordings, notes and memories). You can also right-click any row in a list and choose **Delete…** from its context menu, which selects the item and asks for the same confirmation. Renaming a recording to a blank name shows its file name again. Renaming a note changes only its title. Deleting asks first. A deleted recording loses its transcript and summary, its audio file moves to the Trash, and notes made from its summary stay in Notes. Moving the audio to the Trash works only on macOS, so elsewhere a recording whose file still exists is not deleted. You can't delete a recording while it is being transcribed or summarized, or while another change is running. A deleted note goes to Notion's trash. A deleted memory is gone for good. Memories can't be renamed because their text is the memory itself.
 
-A recording without a transcript offers **Transcribe** on its Transcript tab. Transcription runs on this computer, with Apple Speech on macOS and Whisper elsewhere. Once a recording has a transcript, its Summary tab offers **Summarize**. That sends the transcript to the agent chosen in the TUI under Settings → Agents → Summarize transcripts, saves the summary, and adds it to the default notes destination, just as the TUI does. **Regenerate**, beside **Copy**, does either again after you confirm. A new transcript removes the old summary, so you can summarize again. A new summary replaces the saved one and is added to Notes as a new note; the earlier note stays in Notes. Both keep running while you browse other recordings or hide the window, and the result appears above the tab when they finish.
+A recording without a transcript offers **Transcribe** on its Transcript tab. Transcription runs on this computer, with Apple Speech on macOS and Whisper elsewhere. Once a recording has a transcript, its Summary tab offers **Summarize**. That sends the transcript to the agent chosen in the TUI under Settings → Agents → Summarize transcripts, saves the summary, and adds it to the default notes destination, just as the TUI does. The regenerate icon button beside **Copy** does either again after you confirm **Replace**. A new transcript removes the old summary, so you can summarize again. A new summary replaces the saved one and is added to Notes as a new note; the earlier note stays in Notes. Both keep running while you browse other recordings or hide the window, and the result appears above the tab when they finish.
 
 ## Recording
 
-**Record**, beside the tabs, captures microphone and system audio from any tab. Open the arrow beside it and choose **Record system audio only** for playback alone. While a recording runs, the same place shows its elapsed time and **Stop**, then a saving indicator while it finishes. The window also notices recordings started from the CLI or TUI. If recording is unavailable or the last recording failed or saved a partial file, the Recordings tab says so above the list until you dismiss it.
+**Record**, beside the tabs at the right of the top row, captures microphone and system audio from any tab. Open the arrow beside it and choose **Record system audio only** for playback alone. While a recording runs, the same place shows **Cancel** while starting, then its elapsed time and **Stop**, then a saving indicator while it finishes. The window also notices recordings started from the CLI or TUI. If recording is unavailable or the last recording failed or saved a partial file, the Recordings tab shows a dismissible warning above the list.
 
-Use **Record system audio only** for playback without microphone input. **Start Recording** in the menu and the shortcut start both sources and stop either recording. The server owns recordings started from the menu. The elapsed timer appears after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
+**Start Recording** in the menu and the shortcut start both sources and stop either recording. The server owns recordings started from the companion. The elapsed timer appears in the window and tray after capture starts. macOS may request Microphone and Screen & System Audio Recording access. Check the menu or the Recordings tab for a failed start. The server uses the configured recording directory and idle timeout. Quitting the app leaves the recording running. Reopen it to stop, or use
 
 ```sh
 target/debug/sensei server recording
@@ -102,14 +104,14 @@ These builds are experimental. From the repository root, build matching binaries
 `cargo build --locked --manifest-path desktop/Cargo.toml --target-dir target`.
 Keep both executables together and launch the companion with `target/debug/sensei companion`.
 
-Use the tray menu or Ctrl+Alt+R to start and stop recording. Windows captures
+Use the tray menu or global shortcuts (`Ctrl+Alt+N`, `Ctrl+Alt+M`, `Ctrl+Alt+R`) to add notes and memories or start and stop recording. Windows opens the window at launch and captures
 the default WASAPI playback device. Linux needs PulseAudio or PipeWire-Pulse
 with `pactl` and `parec` on PATH. Restart the server and companion after installing
 the tools. Linux uses the StatusNotifierItem tray backend and requires X11 for
 global shortcuts. See [recording requirements](../README.md#requirements)
 and [saved-file transcription](../README.md#transcription).
 
-On Linux the companion starts with the editor closed. Right-click the Sensei
+On Linux the companion starts with its window closed. Right-click the Sensei
 tray icon and choose **Show Companion**, **Add Note** or **Add Memory**. On Sway or Hyprland
 with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
 configuration and reload Waybar. The bar and Sensei must run in the same

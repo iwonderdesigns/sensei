@@ -12,16 +12,17 @@ bun run build    # static output in out/
 Pages live in `app/`. The home page covers install. Desktop, recording, secret
 storage, notes, and agent memory each have their own page. The shared theme is in `app/globals.css`.
 
-The Teacher artwork lives in `design/sensei/` at the repository root. The desktop guide uses a capture of the Quick Note editor with fixture data.
+The Teacher artwork lives in `design/sensei/` at the repository root.
 
-Terminal screenshots in `public/` are frames of the real workspace. Regenerate them
-from the repository root when those screens change:
+Terminal and desktop companion screenshots in `public/` are rendered from the
+real UIs. Regenerate them from the repository root when those screens change:
 
 ```sh
 cargo run --bin sensei-screenshots --features screenshots -- docs/public
+cargo run --manifest-path desktop/Cargo.toml --bin sensei-desktop-screenshots --features screenshots -- docs/public/desktop
 ```
 
-The generator uses fixture data only. It does not read your catalog, Keychain,
+Both generators use fixture data only. Neither reads your catalog, Keychain,
 1Password vault, or Notion workspace.
 
 ## Deploying

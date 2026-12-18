@@ -7,7 +7,7 @@ export default function Home() {
         <div>
           <h1>Sensei</h1>
           <p>Record audio, keep notes, and give your agents a memory.
-            Work from the terminal or capture a thought from the Mac menu bar.</p>
+            Work from the terminal or the desktop companion in your menu bar or system tray.</p>
           <div className="actions">
             <a href="#install">Install Sensei</a>
             <a href="/desktop">Desktop companion</a>
