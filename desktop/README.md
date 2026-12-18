@@ -24,7 +24,7 @@ Quit the existing app before switching versions.
 Build with Rust 1.92 or later on macOS 15 or later. The desktop package has its own lockfile and toolchain minimum so the terminal package keeps its existing Rust baseline. Run from the repository root.
 
 ```sh
-task desktop:dev
+task desktop:dev:mac
 ```
 
 Use `task desktop:build` to build the release app, `task desktop:run` to build and launch it, or `task desktop:install` to build and copy it to `/Applications/Sensei.app`. Quit the running companion before switching builds.
@@ -103,6 +103,8 @@ These builds are experimental. From the repository root, build matching binaries
 `cargo build --locked --bin sensei` and
 `cargo build --locked --manifest-path desktop/Cargo.toml --target-dir target`.
 Keep both executables together and launch the companion with `target/debug/sensei companion`.
+With [Task](https://taskfile.dev/) installed, `task desktop:dev:linux` or `task desktop:dev:windows`
+runs these builds and launches the companion in one step.
 
 Use the tray menu or global shortcuts (`Ctrl+Alt+N`, `Ctrl+Alt+M`, `Ctrl+Alt+R`) to add notes and memories or start and stop recording. Windows opens the window at launch and captures
 the default WASAPI playback device. Linux needs PulseAudio or PipeWire-Pulse

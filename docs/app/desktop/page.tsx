@@ -211,7 +211,7 @@ export default function Desktop() {
       </p>
       <Term lines={["./scripts/build-desktop.sh", "./target/debug/sensei companion"]} />
       <p>
-        With <a href="https://taskfile.dev/">Task</a> installed, use <code>task desktop:dev</code> to
+        With <a href="https://taskfile.dev/">Task</a> installed, use <code>task desktop:dev:mac</code> to
         build and launch in one step. For a release build, use <code>task desktop:run</code> or
         install it in Applications with <code>task desktop:install</code>. Quit the companion before
         switching builds.
