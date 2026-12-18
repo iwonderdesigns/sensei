@@ -138,22 +138,80 @@ pub fn run(check_only: bool) -> Result<()> {
             release.html_url
         );
     }
-    match detect_installation(&executable)? {
+    let running = Running::detect();
+    // The executable that now holds the new version, once it is in place.
+    let updated = match detect_installation(&executable)? {
         Installation::Homebrew { brew, kind } => {
             println!("Updating Sensei with Homebrew...");
             install_with_homebrew(&brew, kind, &latest)?;
+            Some(brew.with_file_name("sensei"))
         }
         Installation::Cargo(root) => {
             println!("Updating Sensei with Cargo...");
             install_with_cargo(&root, &release.tag_name)?;
+            // On Windows Cargo installs only after this process exits.
+            cfg!(unix).then_some(executable)
         }
         #[cfg(target_os = "macos")]
-        Installation::Bundle => desktop::update_bundle(&agent, &release, &executable)?,
+        Installation::Bundle => {
+            desktop::update_bundle(&agent, &release, &executable)?;
+            Some(executable)
+        }
         Installation::Standalone => {
             install_archive(&agent, &release, &latest, &executable)?;
+            Some(executable)
         }
+    };
+    match updated {
+        Some(updated) => running.restart(&updated),
+        None => running.remind(),
     }
     Ok(())
+}
+
+/// The background processes that were running before an update.
+struct Running {
+    server: bool,
+    companion: bool,
+}
+
+impl Running {
+    fn detect() -> Self {
+        Self {
+            server: crate::server::running().unwrap_or(false),
+            companion: crate::companion::running().unwrap_or(false),
+        }
+    }
+
+    fn commands(&self) -> impl Iterator<Item = &'static str> {
+        [
+            self.server.then_some("server"),
+            self.companion.then_some("companion"),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// Restart each one with the new executable: this process still runs the old code.
+    fn restart(&self, updated: &Path) {
+        for command in self.commands() {
+            let restarted = Command::new(updated)
+                .args([command, "restart"])
+                .status()
+                .is_ok_and(|status| status.success());
+            if !restarted {
+                eprintln!(
+                    "warning: could not restart the Sensei {command}. Run `sensei {command} restart` to use the update."
+                );
+            }
+        }
+    }
+
+    fn remind(&self) {
+        for command in self.commands() {
+            println!("Run `sensei {command} restart` once the update finishes.");
+        }
+    }
 }
 
 fn stable_version(version: &str) -> Option<Version> {
@@ -470,7 +528,6 @@ fn install_linux_archive(archive: &[u8], executable: &Path) -> Result<()> {
         fs::rename(&previous, &desktop).context("could not restore sensei-desktop")?;
         return Err(error);
     }
-    println!("Run `sensei server restart` and `sensei companion restart` to use the update.");
     Ok(())
 }
 

@@ -170,7 +170,14 @@ export default function Home() {
           Homebrew installs upgrade with Homebrew. Cargo installs rebuild the published tag. A downloaded
           binary is replaced in place after its checksum is verified. Linux user installs also
           update the companion if present. For DEB and RPM installs, rerun the installer or open
-          the newer package. Restart the server and companion after upgrading.
+          the newer package.
+        </p>
+        <p>
+          A running server and companion move to the new version on their own. <code>sensei update</code>{" "}
+          restarts them as soon as it finishes. After any other upgrade, each notices its new executable
+          within seconds and restarts. The server waits for a recording to finish, and the companion waits
+          until its window is closed and nothing is in progress. Servers and companions from v0.19.1 or
+          earlier need one manual restart.
         </p>
         <p>
           If the background server is older than the CLI, Sensei warns when the workspace opens.

@@ -47,6 +47,13 @@ pub struct Recordings {
     pub action: Option<(Value, Action)>,
 }
 
+impl Recordings {
+    /// Whether a transcription, summary, rename or deletion is running.
+    pub fn busy(&self) -> bool {
+        !self.working.is_empty() || self.manage.busy() || self.action.is_some()
+    }
+}
+
 /// `m:ss`, or `h:mm:ss` from an hour.
 pub fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0).round() as u64;

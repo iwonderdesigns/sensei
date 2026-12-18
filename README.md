@@ -77,7 +77,7 @@ User installs place binaries in `~/.local/lib/sensei` and links in
 `pulseaudio-utils` separately with user-local or CLI-only installs.
 
 - **Upgrade** by running the installer again with the same options.
-  User installs also support `sensei update`. Restart the server and companion.
+  User installs also support `sensei update`.
 - **Uninstall** with `sh install.sh --uninstall` plus the same installation
   options. This leaves the catalog, notes and recordings intact.
 - **Split packages** are an alternative to the bundle. Install the matching
@@ -163,6 +163,15 @@ to compare versions without installing anything.
   The installation folder must be writable. Linux also updates the companion
   when installed alongside the CLI. For system packages in `/usr/bin`, use
   the Linux installer or download the latest package instead.
+
+A running server and companion move to the new version on their own.
+`sensei update` restarts them as soon as it finishes. After any other upgrade,
+such as `brew upgrade`, a new package or a replaced Sensei.app, each notices its
+new executable within seconds and restarts. The server waits for a recording
+to finish. The companion waits until its window is closed, no request is
+running and no draft holds text. Servers and companions from v0.19.1 or
+earlier do not do this: restart them once with `sensei server restart` and
+`sensei companion restart`.
 
 Development builds with a Git commit or snapshot version show the latest
 release without replacing the local build.
@@ -262,8 +271,9 @@ search, and index status, configuration and sync.
 | `sensei server restart` | Stop the current server, if any, and launch a background server. |
 
 Sensei warns at startup if the running server is older than the CLI or
-predates version reporting. Run `sensei server restart` when ready to
-switch to the installed version. Restart older MCP clients separately.
+predates version reporting, for example one started from another
+installation. Run `sensei server restart` when ready to switch to the
+installed version. Restart older MCP clients separately.
 
 Stop and restart wait up to 30 seconds for shutdown. If a sync takes longer,
 the stop request remains pending. Check status before restarting.

@@ -1,4 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// Shared with the CLI's server, which watches its executable the same way.
+// The companion retries until it is idle, so it uses only part of it.
+#[allow(dead_code)]
+#[path = "../../src/server/binary.rs"]
+mod binary;
 mod browse;
 mod client;
 mod editor;
@@ -43,6 +48,26 @@ enum Event {
     Reply(&'static str, Option<Value>),
     /// A transcription or summary finished for a recording.
     Generated(&'static str, i64, Option<Value>),
+    /// An update replaced this companion's executable.
+    Updated,
+}
+
+/// How often the companion checks whether an update replaced its executable.
+const REPLACEMENT_CHECK: Duration = Duration::from_secs(5);
+
+/// Report, until this process exits, that an update replaced its executable.
+fn watch_executable(tx: Sender) {
+    let Some(mut executable) = binary::Watch::current() else {
+        return;
+    };
+    thread::spawn(move || {
+        loop {
+            thread::sleep(REPLACEMENT_CHECK);
+            if executable.replaced() {
+                tx.send(Event::Updated);
+            }
+        }
+    });
 }
 #[derive(Clone)]
 struct Sender(mpsc::Sender<Event>, Arc<Mutex<egui::Context>>);
@@ -141,6 +166,8 @@ struct App {
     dismissed: Option<String>,
     poll: Option<Instant>,
     server_checked: Option<Instant>,
+    /// Set once this companion has asked its updated executable to replace it.
+    replacing: bool,
 }
 
 impl App {
@@ -199,7 +226,28 @@ impl App {
                     self.load(Mode::Recordings);
                 }
             }
+            // Reported again every few seconds, so a busy companion retries.
+            Event::Updated => {
+                if !self.replacing && self.idle() {
+                    self.replacing = client::replace_companion();
+                }
+            }
         }
+    }
+
+    /// Whether restarting would lose nothing: the window is hidden, no
+    /// request is running and no draft holds text. Recordings run in the
+    /// server, so a restart never interrupts one.
+    fn idle(&self) -> bool {
+        !self.visible
+            && !self.pending
+            && self.stop_after_poll.is_none()
+            && !self.recordings.busy()
+            && !self.note_manage.busy()
+            && !self.memory_manage.busy()
+            && self.drafts.iter().all(|draft| {
+                !draft.saving && draft.body.trim().is_empty() && draft.detail.trim().is_empty()
+            })
     }
 
     fn hide(&mut self, ctx: &egui::Context) {
@@ -1198,6 +1246,7 @@ impl App {
 
         tx.request(STATUS, Value::Null);
         tx.request(SERVER, Value::Null);
+        watch_executable(tx.clone());
         Ok(App {
             tx,
             rx,
@@ -1229,6 +1278,7 @@ impl App {
             dismissed: None,
             poll: None,
             server_checked: Some(Instant::now()),
+            replacing: false,
         })
     }
 }

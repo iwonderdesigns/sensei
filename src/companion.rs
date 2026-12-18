@@ -35,6 +35,15 @@ pub fn run(command: Option<CompanionCommand>) -> Result<()> {
             companion.stop()?;
             companion.start()
         }
+        // A companion replacing itself after an update. Skip it when
+        // something else, such as `sensei update`, already restarted it.
+        CompanionCommand::Replace { pid } => {
+            if companion.running()? && companion.pid() == Some(pid) {
+                companion.stop()?;
+                companion.start()?;
+            }
+            Ok(())
+        }
         CompanionCommand::Status => {
             if !companion.running()? {
                 println!("Sensei companion stopped");
@@ -47,6 +56,10 @@ pub fn run(command: Option<CompanionCommand>) -> Result<()> {
         }
         CompanionCommand::Install => crate::update::install_gui(),
     }
+}
+
+pub(crate) fn running() -> Result<bool> {
+    Companion::open()?.running()
 }
 
 struct Companion {

@@ -36,9 +36,11 @@ Manage the running companion from the CLI:
 ```sh
 sensei companion start    # launch it unless it is already running (same as sensei companion)
 sensei companion stop     # quit it
-sensei companion restart  # quit it and launch it again, such as after an update
+sensei companion restart  # quit it and launch it again
 sensei companion status   # show whether it is running, and its PID
 ```
+
+After an update the companion restarts itself, once its window is closed and no request or draft is in progress.
 
 The app appears in the menu bar as a bearded teacher in a wide hat. It bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 

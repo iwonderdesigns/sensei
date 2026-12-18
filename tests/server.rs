@@ -117,3 +117,65 @@ fn desktop_bridge_limits_operations_and_probes_without_startup() {
     assert_eq!(status["state"], "idle");
     assert_eq!(status["available"], idle["available"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn server_replaces_itself_after_its_executable_is_updated() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("sensei");
+    std::fs::copy(env!("CARGO_BIN_EXE_sensei"), &exe).unwrap();
+    let command = |args: &[&str]| {
+        let mut cmd = Command::new(&exe);
+        cmd.env("SENSEI_CATALOG", dir.path().join("test.db"))
+            .arg("server")
+            .args(args);
+        cmd
+    };
+    let pid = || {
+        let output = captured(command(&["status"]));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let rest = stdout.split_once("(PID ")?.1;
+        rest.split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse::<u32>()
+            .ok()
+    };
+    struct Cleanup(Command);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = self
+                .0
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    let _cleanup = Cleanup(command(&["stop"]));
+    assert!(captured(command(&["start"])).status.success());
+    let first = pid().expect("server running");
+
+    // Another PID means something else already replaced the server.
+    let other = (first + 1).to_string();
+    assert!(captured(command(&["replace", &other])).status.success());
+    assert_eq!(pid(), Some(first));
+
+    // Install an update the way installers do: write it aside, then rename it in.
+    let staged = dir.path().join("sensei.staged");
+    std::fs::copy(env!("CARGO_BIN_EXE_sensei"), &staged).unwrap();
+    std::fs::rename(&staged, &exe).unwrap();
+    let start = std::time::Instant::now();
+    let replaced = loop {
+        match pid() {
+            Some(pid) if pid != first => break pid,
+            _ => {}
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(40),
+            "server did not replace itself"
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    // The new server watches the new file, so it stays put.
+    std::thread::sleep(Duration::from_secs(12));
+    assert_eq!(pid(), Some(replaced));
+}

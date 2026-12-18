@@ -1,4 +1,5 @@
 //! Local background services, scoped to one catalog.
+mod binary;
 mod desktop;
 mod http;
 mod recordings;
@@ -37,6 +38,10 @@ pub enum Command {
     },
     #[command(hide = true)]
     Desktop,
+    /// Restart the server if this PID still serves; a server runs this when
+    /// it finds its executable updated.
+    #[command(hide = true)]
+    Replace { pid: u32 },
     /// The background server process itself, as start and restart launch it.
     #[command(hide = true)]
     Serve,
@@ -52,7 +57,9 @@ impl Command {
         let server = Server::open()?;
         // Serialize explicit lifecycle changes with client auto-starts.
         let _gate = match self {
-            Self::Start | Self::Stop | Self::Restart => Some(server.startup_lock()?),
+            Self::Start | Self::Stop | Self::Restart | Self::Replace { .. } => {
+                Some(server.startup_lock()?)
+            }
             _ => None,
         };
         match self {
@@ -74,6 +81,14 @@ impl Command {
                 println!("{status}");
             }
             Self::Desktop => desktop::run()?,
+            // Skip it when something else, such as `sensei update`, already
+            // restarted the server.
+            Self::Replace { pid } => {
+                if !server.idle()? && server.pid() == Some(pid) {
+                    server.stop()?;
+                    server.launch()?;
+                }
+            }
             Self::Serve => server.serve()?,
             Self::Status | Self::Start | Self::Restart => {
                 if matches!(self, Self::Restart) {
@@ -312,23 +327,7 @@ impl Server {
     }
 
     fn launch(&self) -> Result<()> {
-        let mut cmd = process::Command::new(std::env::current_exe()?);
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        #[cfg(windows)]
-        {
-            prevent_stdio_inheritance()?;
-            std::os::windows::process::CommandExt::creation_flags(
-                &mut cmd,
-                0x00000008 | 0x00000200,
-            );
-        }
-        let mut child = cmd
-            .args(["server", "serve"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
+        let mut child = detached(&std::env::current_exe()?, &["server", "serve"])
             .context("Cannot launch server")?;
         let start = Instant::now();
         loop {
@@ -350,6 +349,24 @@ impl Server {
             thread::sleep(Duration::from_millis(100));
         }
     }
+}
+
+/// Start `exe` in the background, in its own process group, with no stdio.
+fn detached(exe: &std::path::Path, args: &[&str]) -> Result<process::Child> {
+    let mut cmd = process::Command::new(exe);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    #[cfg(windows)]
+    {
+        prevent_stdio_inheritance()?;
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x00000008 | 0x00000200);
+    }
+    Ok(cmd
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?)
 }
 
 // Windows can pass inheritable handles to a child even when its own stdio

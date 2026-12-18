@@ -34,6 +34,10 @@ pub enum CompanionCommand {
     Status,
     /// Install or update the signed Mac companion in ~/Applications
     Install,
+    /// Restart the companion if this PID still runs it; a companion runs this
+    /// when it finds its executable updated.
+    #[command(hide = true)]
+    Replace { pid: u32 },
 }
 
 #[derive(Debug, Subcommand)]

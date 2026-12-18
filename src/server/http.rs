@@ -1,5 +1,5 @@
 //! HTTP/1 framing is independent of the local stream implementation.
-use super::{Server, desktop, recordings::Recording, transport};
+use super::{Server, binary, desktop, detached, recordings::Recording, transport};
 use crate::{
     catalog::{Catalog, knowledge},
     memory,
@@ -157,9 +157,15 @@ pub(super) async fn serve(server: &Server, stop: Arc<AtomicBool>) -> Result<()> 
         }
     });
     let mut tasks = tokio::task::JoinSet::new();
+    let mut executable = binary::Watch::current();
+    let mut checked = std::time::Instant::now();
     let result = loop {
         if stop.load(Ordering::Acquire) {
             break Ok(());
+        }
+        if checked.elapsed() >= REPLACEMENT_CHECK {
+            checked = std::time::Instant::now();
+            replace_when_updated(executable.as_mut(), &backend, pid);
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_millis(100)) => (),
@@ -183,6 +189,28 @@ pub(super) async fn serve(server: &Server, stop: Arc<AtomicBool>) -> Result<()> 
     })
     .await;
     result
+}
+
+/// How often the server checks whether an update replaced its executable.
+const REPLACEMENT_CHECK: Duration = Duration::from_secs(5);
+
+/// Once an update replaces the executable, have the new one restart this
+/// server, but never during a recording. `server replace` stops this server
+/// through its API, so the usual shutdown still runs.
+fn replace_when_updated(executable: Option<&mut binary::Watch>, backend: &Backend, pid: u32) {
+    let Some(executable) = executable else {
+        return;
+    };
+    if !executable.replaced() || backend.recording.lock().unwrap().active() {
+        return;
+    }
+    if let Ok(mut child) = detached(executable.path(), &["server", "replace", &pid.to_string()]) {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    // Try once per replacement. A failed restart leaves this server running.
+    executable.accept();
 }
 
 async fn handle(

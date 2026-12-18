@@ -72,7 +72,8 @@ export default function Desktop() {
       <h2 id="manage">Start, stop and restart</h2>
       <p>
         Manage the running companion from the CLI on any platform. <code>sensei companion</code> on its
-        own is the same as <code>start</code>. Restart the companion after an update.
+        own is the same as <code>start</code>. After an update, the companion restarts itself once its
+        window is closed and nothing is in progress.
       </p>
       <Term lines={[
         "sensei companion start",
