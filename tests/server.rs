@@ -179,3 +179,46 @@ fn server_replaces_itself_after_its_executable_is_updated() {
     std::thread::sleep(Duration::from_secs(12));
     assert_eq!(pid(), Some(replaced));
 }
+
+// A launcher can hold descriptors its own parent leaked to it, such as another
+// process's pipe. The long-lived server must not keep them open.
+#[cfg(unix)]
+#[test]
+fn server_does_not_keep_descriptors_its_launcher_inherited() {
+    use std::{fs::File, io::Read, os::fd::FromRawFd};
+    let dir = tempfile::tempdir().unwrap();
+    let command = |action: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sensei"));
+        cmd.env("SENSEI_CATALOG", dir.path().join("test.db"))
+            .args(["server", action]);
+        cmd
+    };
+    let _cleanup = Stop(command("stop"));
+    let mut fds = [0; 2];
+    // SAFETY: pipe writes two descriptors into the array. Neither is close-on-exec.
+    assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+    // SAFETY: each descriptor is owned once, by these files.
+    let (mut read, write) = unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) };
+    let mut start = command("start");
+    start.stdout(std::process::Stdio::null());
+    assert!(start.status().unwrap().success());
+    drop(write);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(read.read(&mut [0; 1]).unwrap()));
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)),
+        Ok(0),
+        "the server kept the leaked pipe open"
+    );
+}
+
+struct Stop(Command);
+impl Drop for Stop {
+    fn drop(&mut self) {
+        let _ = self
+            .0
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}

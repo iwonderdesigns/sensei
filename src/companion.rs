@@ -266,7 +266,10 @@ fn launch() -> Result<std::process::Child> {
     }
     let mut command = Command::new(desktop);
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    {
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        crate::process::pass_only_stdio(&mut command);
+    }
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x00000008 | 0x00000200);
     command

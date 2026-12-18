@@ -355,7 +355,11 @@ impl Server {
 fn detached(exe: &std::path::Path, args: &[&str]) -> Result<process::Child> {
     let mut cmd = process::Command::new(exe);
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+        crate::process::pass_only_stdio(&mut cmd);
+    }
     #[cfg(windows)]
     {
         prevent_stdio_inheritance()?;

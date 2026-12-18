@@ -312,3 +312,38 @@ mod tests {
         assert!(!marker.exists(), "the command saw a complete input");
     }
 }
+
+/// Give a long-lived background process only stdin, stdout and stderr. A
+/// launcher can hold descriptors its own parent leaked to it, such as another
+/// process's pipe, and the background process would otherwise keep them open.
+#[cfg(unix)]
+pub(crate) fn pass_only_stdio(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    let limit = descriptor_limit();
+    // SAFETY: fcntl is async-signal-safe and the closure allocates nothing.
+    // It runs after stdio is set up, so only the inherited extras close.
+    unsafe {
+        command.pre_exec(move || {
+            for fd in 3..limit {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            Ok(())
+        });
+    }
+}
+
+/// One past the highest descriptor a process can hold, capped to keep the scan short.
+#[cfg(unix)]
+fn descriptor_limit() -> libc::c_int {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit only writes the struct it is given.
+    let current = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } == 0 {
+        limit.rlim_cur
+    } else {
+        1024
+    };
+    current.clamp(256, 65_536) as libc::c_int
+}
