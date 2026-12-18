@@ -1,4 +1,4 @@
-import { Keys, REPO, Shell, Shot, Term } from "../components";
+import { Keys, Prompt, REPO, Shell, Shot, Term } from "../components";
 
 export const metadata = { title: "Desktop companion" };
 
@@ -216,6 +216,7 @@ export default function Desktop() {
         install it in Applications with <code>task desktop:install</code>. Quit the companion before
         switching builds.
       </p>
+      <Prompt command="sensei companion" />
     </Shell>
   );
 }

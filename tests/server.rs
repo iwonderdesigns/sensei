@@ -212,7 +212,9 @@ fn server_does_not_keep_descriptors_its_launcher_inherited() {
     );
 }
 
+#[cfg(unix)]
 struct Stop(Command);
+#[cfg(unix)]
 impl Drop for Stop {
     fn drop(&mut self) {
         let _ = self
