@@ -3,7 +3,7 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey:
 use std::sync::Arc;
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, accelerator::Accelerator},
 };
 
 pub struct Tray {
@@ -17,7 +17,6 @@ pub struct Tray {
     diagnostic: Option<MenuItem>,
     version: MenuItem,
     _manager: Option<GlobalHotKeyManager>,
-    shortcut: String,
 }
 
 fn icon() -> Icon {
@@ -48,40 +47,35 @@ impl Tray {
     pub fn new(tx: Sender) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let manager = GlobalHotKeyManager::new().ok();
         let mut bindings = Vec::new();
-        let mut register = |action: &'static str, key: &str| {
+        // Register the global shortcut, and return it as the menu item's
+        // accelerator, which the menu shows right-aligned in the platform's own
+        // style (⌥⌘R on macOS). A shortcut that failed to register shows none.
+        let mut register = |action: &'static str, key: &str| -> Option<Accelerator> {
             let spec = std::env::var(format!("SENSEI_HOTKEY_{}", action.to_uppercase()))
                 .unwrap_or_else(|_| format!("CmdOrCtrl+Alt+{key}"));
-            if let Ok(hotkey) = spec.parse::<HotKey>()
-                && let Some(m) = &manager
-                && m.register(hotkey).is_ok()
-            {
-                bindings.push((hotkey.id(), action));
-                spec.replace(
-                    "CmdOrCtrl",
-                    if cfg!(target_os = "macos") {
-                        "Cmd"
-                    } else {
-                        "Ctrl"
-                    },
-                )
-            } else {
-                "shortcut unavailable".into()
-            }
+            let hotkey = spec.parse::<HotKey>().ok()?;
+            manager.as_ref()?.register(hotkey).ok()?;
+            bindings.push((hotkey.id(), action));
+            spec.parse().ok()
         };
         let menu = Menu::new();
         let window = MenuItem::with_id("toggle", window_label(false), true, None);
         menu.append(&window)?;
         let raise = MenuItem::with_id("raise", "Bring to Front", false, None);
         menu.append(&raise)?;
-        let record = MenuItem::with_id("record", "Checking recording…", false, None);
-        let shortcut = register("record", "R");
+        let record = MenuItem::with_id(
+            "record",
+            "Checking recording…",
+            false,
+            register("record", "R"),
+        );
         menu.append(&record)?;
         for (action, name, key) in [("memory", "Add Memory", "M"), ("note", "Add Note", "N")] {
             menu.append(&MenuItem::with_id(
                 action,
-                format!("{name}     {}", register(action, key)),
+                name,
                 true,
-                None,
+                register(action, key),
             ))?;
         }
         menu.append(&PredefinedMenuItem::separator())?;
@@ -135,7 +129,6 @@ impl Tray {
             diagnostic: None,
             version,
             _manager: manager,
-            shortcut,
         })
     }
 
@@ -162,8 +155,7 @@ impl Tray {
                 self.diagnostic = Some(item);
             }
         }
-        self.record
-            .set_text(format!("{label}     {}", self.shortcut));
+        self.record.set_text(label);
         self.record.set_enabled(enabled);
         let title = if cfg!(target_os = "linux") && timer.is_empty() {
             "Sensei"
