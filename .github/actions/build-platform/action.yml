@@ -11,7 +11,7 @@ runs:
       shell: bash
       run: |
         if [[ $RUNNER_OS == Linux ]]; then
-          # The ARM64 desktop links libxkbcommon, so enable arm64 packages.
+          # The ARM64 desktop links libxkbcommon, so fetch arm64 package lists.
           # The runner's mirrors only serve amd64; arm64 comes from Ubuntu ports.
           . /etc/os-release
           sudo dpkg --add-architecture arm64
@@ -30,8 +30,18 @@ runs:
             'Components: main universe' 'Architectures: arm64' ${signed:+"$signed"} |
             sudo tee /etc/apt/sources.list.d/ubuntu-ports-arm64.sources >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y g++-aarch64-linux-gnu pkg-config libxkbcommon-dev libxkbcommon-dev:arm64
-          PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig pkg-config --exists xkbcommon
+          sudo apt-get install -y g++-aarch64-linux-gnu pkg-config
+          # Unpack rather than install: arm64 runtime packages must match the
+          # amd64 versions, which would downgrade the runner's toolchain.
+          sysroot=$RUNNER_TEMP/arm64-sysroot
+          mkdir -p "$sysroot" "$RUNNER_TEMP/arm64-debs"
+          (cd "$RUNNER_TEMP/arm64-debs" && apt-get download libxkbcommon-dev:arm64 libxkbcommon0:arm64)
+          for deb in "$RUNNER_TEMP"/arm64-debs/*.deb; do dpkg-deb -x "$deb" "$sysroot"; done
+          libs=$(PKG_CONFIG_SYSROOT_DIR=$sysroot \
+            PKG_CONFIG_LIBDIR=$sysroot/usr/lib/aarch64-linux-gnu/pkgconfig:$sysroot/usr/share/pkgconfig \
+            pkg-config --libs xkbcommon)
+          [[ $libs == *"-L$sysroot/usr/lib/aarch64-linux-gnu"* ]]
+          echo "ARM64_SYSROOT=$sysroot" >> "$GITHUB_ENV"
         elif [[ $RUNNER_OS == macOS ]]; then
           command -v cmake >/dev/null || brew install cmake
         fi

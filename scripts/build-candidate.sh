@@ -16,7 +16,8 @@ case "$RUNNER_OS" in
     export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
     export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
     export PKG_CONFIG_ALLOW_CROSS_aarch64_unknown_linux_gnu=1
-    export PKG_CONFIG_LIBDIR_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+    export PKG_CONFIG_SYSROOT_DIR_aarch64_unknown_linux_gnu=${ARM64_SYSROOT:?}
+    export PKG_CONFIG_LIBDIR_aarch64_unknown_linux_gnu=$ARM64_SYSROOT/usr/lib/aarch64-linux-gnu/pkgconfig:$ARM64_SYSROOT/usr/share/pkgconfig
     ;;
   Windows)
     targets=(x86_64-pc-windows-msvc)
