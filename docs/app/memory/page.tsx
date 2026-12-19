@@ -34,6 +34,16 @@ export default function MemoryPage() {
         mcpServers: { "sensei-memory": { command: "sensei", args: ["mcp"] } },
       }, null, 2)}</pre>
       <p>
+        Run <code>sensei mcp init</code> in a project to write this configuration for the
+        installed agents you choose. It supports Claude Code, Codex, Factory Droid, Kiro,
+        Antigravity and OpenCode, and asks whether to configure this project or all
+        projects globally. Use <code>--agent</code> to skip the agent picker and{" "}
+        <code>--scope project</code> or <code>--scope global</code> to skip the scope prompt.
+        It checks both scopes for commands containing <code>sensei</code>, preserves
+        correct entries, and repairs incorrect entries in place instead of adding duplicates.
+      </p>
+      <Term lines={["sensei mcp init", "sensei mcp init --agent codex,claude --scope project"]} />
+      <p>
         Restart the client and check that it lists <code>memory_search</code>. If it cannot
         find Sensei, use the full path to the executable. The setup command below edits
         agent instructions only. Each client needs its own MCP connection.

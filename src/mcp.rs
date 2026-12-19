@@ -1,4 +1,6 @@
 //! Stdio adapter for the shared local API.
+mod init;
+
 #[cfg(test)]
 use crate::catalog::Catalog;
 use crate::{catalog::MemoryVersion, memory::*};
@@ -16,6 +18,11 @@ use serde::Serialize;
 use std::sync::Arc;
 #[cfg(test)]
 use tokio::sync::Mutex;
+
+/// `sensei mcp init`: install the MCP server in agents' project config.
+pub fn init(command: crate::cli::McpCommand) -> Result<()> {
+    init::run(command)
+}
 
 pub fn run() -> Result<()> {
     let server = MemoryServer::default();

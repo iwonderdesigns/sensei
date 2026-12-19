@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "sensei-memory": {
+      "type": "stdio",
+      "command": "sensei",
+      "args": ["mcp"]
+    }
+  }
+}

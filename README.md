@@ -202,6 +202,28 @@ that use an `mcpServers` configuration, add:
 }
 ```
 
+To add this configuration automatically, run `sensei mcp init` in a project.
+It finds installed agents and opens a multiselect: ↑/↓ to browse, Space to
+toggle, Enter to confirm, Esc to cancel. It then asks whether to add the server
+for this project or globally, for all projects. Only checked agents are updated.
+It supports Codex, Factory Droid, Claude Code, Kiro, Antigravity and OpenCode.
+Use `--agent` to skip the agent picker and `--scope project` or `--scope global`
+to skip the scope prompt. Both are required without a terminal.
+Use `--dry-run` to preview the files.
+
+Before adding a server, it checks project and global configuration for commands
+containing `sensei`, regardless of the server name. Correct entries are left
+unchanged. Incorrect entries are repaired in their existing files, keeping their
+names, executable paths and other settings. It adds a new entry at the selected
+scope only when no existing Sensei entry is found.
+
+```sh
+sensei mcp init
+sensei mcp init --agent codex,claude --scope project
+sensei mcp init --agent factory --scope global
+sensei mcp init --dry-run
+```
+
 Use the absolute path to the binary if the client doesn't inherit your `PATH`.
 The server uses the same encrypted `sensei.db` and catalog key as the rest of
 Sensei. The first embedding operation downloads the small English
