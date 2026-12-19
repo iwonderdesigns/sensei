@@ -119,3 +119,14 @@ with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
 configuration and reload Waybar. The bar and Sensei must run in the same
 D-Bus user session. Run `sensei companion` in a terminal to check for a missing
 tray host on systems with `busctl`.
+
+On Wayland desktops with layer-shell support (including Hyprland and Sway), the
+companion opens as a centered overlay above applications, not as a tiled window
+or a taskbar entry. It takes keyboard focus while shown. Press **Esc**, click the
+**×** button at the top right, or choose **Hide Companion** to dismiss it. Drafts
+and background work stay in memory, and the tray remains available. Quick captures
+also dismiss the overlay after saving or discarding.
+
+On X11 and desktops without layer-shell (including GNOME), the companion uses a
+normal window. To explicitly use that fallback on a supported desktop, quit the
+companion and launch `SENSEI_COMPANION_WINDOW=1 sensei companion`.

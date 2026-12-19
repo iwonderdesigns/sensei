@@ -6,14 +6,14 @@ rust-version = "1.92"
 publish = false
 
 [dependencies]
-eframe = { version = "0.32.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
-egui_commonmark = { version = "0.21", default-features = false, features = ["pulldown_cmark"] }
+eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui_commonmark = { version = "0.22", default-features = false, features = ["pulldown_cmark"] }
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 dirs = "6"
 global-hotkey = "0.11"
 serde_json = "1"
 winit = "0.30"
-egui-phosphor = "0.10"
+egui-phosphor = "0.11"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 
 [features]
@@ -27,6 +27,16 @@ path = "src/main.rs"
 name = "sensei-desktop-screenshots"
 path = "src/bin/sensei-desktop-screenshots.rs"
 required-features = ["screenshots"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+smithay-client-toolkit = "0.20"
+wayland-client = { version = "0.31", features = ["system"] }
+egui-wgpu = { version = "0.33.3", default-features = false }
+wgpu = { version = "27", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
+pollster = "0.4"
+raw-window-handle = "0.6"
+cursor-icon = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

@@ -7,6 +7,8 @@ mod browse;
 mod client;
 mod editor;
 mod manage;
+#[cfg(target_os = "linux")]
+mod overlay;
 mod recordings;
 #[cfg(feature = "screenshots")]
 mod shots;
@@ -157,6 +159,7 @@ struct App {
     markdown: CommonMarkCache,
     focus: bool,
     visible: bool,
+    overlay: bool,
     quitting: bool,
     ids: Vec<String>,
     destination: String,
@@ -989,6 +992,12 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.update_ui(ctx);
+    }
+}
+
+impl App {
+    fn update_ui(&mut self, ctx: &egui::Context) {
         // eframe delivers Window::Close as a close request on a later frame.
         // Linux returns to the tray loop when the editor closes.
         if self.quitting {
@@ -1020,8 +1029,8 @@ impl eframe::App for App {
             self.hide(ctx);
             return;
         }
-        // Float above other apps only for a shortcut capture.
-        if self.level != Some(self.quick) {
+        // Layer-shell owns stacking independently of normal window levels.
+        if !self.overlay && self.level != Some(self.quick) {
             self.level = Some(self.quick);
             ctx.send_viewport_cmd(Window::WindowLevel(if self.quick {
                 egui::WindowLevel::AlwaysOnTop
@@ -1105,6 +1114,16 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.overlay {
+                            if ui
+                                .button(icon::X)
+                                .on_hover_text("Hide companion (Esc)")
+                                .clicked()
+                            {
+                                self.hide(ctx);
+                            }
+                            ui.add_space(8.);
+                        }
                         record = self.record_control(ui);
                         ui.add_space(12.);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1222,7 +1241,11 @@ pub fn run() -> eframe::Result {
         options
     };
     #[cfg(target_os = "linux")]
-    return run_tray(options);
+    return if overlay::run().map_err(eframe::Error::AppCreation)? {
+        Ok(())
+    } else {
+        run_tray(options)
+    };
 
     #[cfg(not(target_os = "linux"))]
     eframe::run_native(
@@ -1295,6 +1318,7 @@ impl App {
             markdown: Default::default(),
             focus: true,
             visible: cfg!(windows),
+            overlay: false,
             quitting: false,
             ids: vec![],
             destination: String::new(),

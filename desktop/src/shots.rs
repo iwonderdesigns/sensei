@@ -135,6 +135,7 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
         markdown: Default::default(),
         focus: false,
         visible: true,
+        overlay: false,
         quitting: false,
         ids: vec!["work".into(), "personal".into()],
         destination: "work".into(),

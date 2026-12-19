@@ -189,6 +189,15 @@ export default function Desktop() {
         <code>pulseaudio-utils</code> as a dependency. For a user-local installation on Ubuntu,
         Debian, or Fedora, install it separately and restart the server and companion.
       </p>
+      <p>
+        On Wayland desktops with layer-shell support, including Hyprland and Sway, the companion
+        opens as a centered overlay above applications instead of a tiled window or taskbar entry.
+        It takes keyboard focus while shown. Press <kbd>Esc</kbd>, click the close button at the top
+        right, or choose <strong>Hide Companion</strong> to dismiss it without losing drafts or
+        background work. X11 and desktops without layer-shell, including GNOME, use a normal window.
+        To force that fallback, quit the companion and launch it with{" "}
+        <code>SENSEI_COMPANION_WINDOW=1 sensei companion</code>.
+      </p>
 
       <h2 id="windows">Install on Windows (experimental)</h2>
       <p>
