@@ -367,3 +367,71 @@ fn claude_global_and_private_repairs_are_combined_without_touching_other_project
     );
     assert!(!dir.path().join(".mcp.json").exists());
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_global_install_uses_userprofile_instead_of_home_or_known_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    let home = dir.path().join("different-home");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_sensei"))
+        .args(["mcp", "init", "--agent", "claude", "--scope", "global"])
+        .current_dir(dir.path())
+        .env("USERPROFILE", &profile)
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(profile.join(".claude.json").exists());
+    assert!(!home.join(".claude.json").exists());
+    assert!(!dir.path().join(".mcp.json").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_claude_project_aliases_keep_valid_entries_and_repair_invalid_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("home")).unwrap();
+    let canonical = dir
+        .path()
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let plain = canonical.strip_prefix(r"\\?\").unwrap().to_owned();
+    let alternate = plain.replace('\\', "/").to_ascii_uppercase();
+    let other = format!("{plain}-other");
+    let config = serde_json::json!({"projects": {
+        &canonical: {"mcpServers": {"correct": {"command": "sensei", "args": ["mcp"], "env": {"MODE": "custom"}}}},
+        &alternate: {"mcpServers": {"broken": {"command": "sensei", "args": []}}},
+        &plain: {"mcpServers": {"other": {"command": "other"}}},
+        &other: {"mcpServers": {"broken": {"command": "sensei", "args": []}}}
+    }});
+    std::fs::write(dir.path().join("home/.claude.json"), config.to_string()).unwrap();
+    let output = run(dir.path(), &["--agent", "claude"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let updated: serde_json::Value =
+        serde_json::from_str(&read(dir.path(), "home/.claude.json")).unwrap();
+    assert_eq!(
+        updated["projects"][&canonical],
+        config["projects"][&canonical]
+    );
+    assert_eq!(updated["projects"][&plain], config["projects"][&plain]);
+    assert_eq!(updated["projects"][&other], config["projects"][&other]);
+    assert_eq!(
+        updated["projects"][&alternate]["mcpServers"]["broken"]["args"],
+        serde_json::json!(["mcp"])
+    );
+    assert_eq!(updated["projects"].as_object().unwrap().len(), 4);
+    assert!(!dir.path().join(".mcp.json").exists());
+}

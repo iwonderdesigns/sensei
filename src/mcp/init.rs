@@ -42,7 +42,7 @@ fn init(agents: Vec<String>, scope: Option<McpScope>, dry_run: bool) -> Result<(
         Some(scope) => scope,
         None => choose_scope()?,
     };
-    let home = dirs::home_dir().context("Cannot determine the home folder")?;
+    let home = home_dir().context("Cannot determine the home folder")?;
     // Render everything first so one bad file does not leave a partial install.
     let mut rendered = vec![];
     for target in targets {
@@ -59,6 +59,59 @@ fn init(agents: Vec<String>, scope: Option<McpScope>, dry_run: bool) -> Result<(
         }
     }
     Ok(())
+}
+
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        home_dir_with_profile(std::env::var_os("USERPROFILE"))
+    }
+    #[cfg(not(windows))]
+    {
+        dirs::home_dir()
+    }
+}
+
+#[cfg(any(windows, test))]
+fn home_dir_with_profile(profile: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    // The Windows known-folder API ignores a redirected USERPROFILE.
+    profile
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
+}
+
+fn claude_project_keys(config: &serde_json::Value, project: &Path) -> Vec<String> {
+    config["projects"]
+        .as_object()
+        .into_iter()
+        .flat_map(|projects| projects.keys())
+        .filter(|key| project_matches(key, project))
+        .cloned()
+        .collect()
+}
+
+fn project_matches(configured: &str, project: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        normalize_windows_project(configured)
+            == normalize_windows_project(&project.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        Path::new(configured) == project
+    }
+}
+
+#[cfg(any(windows, test))]
+fn normalize_windows_project(path: &str) -> String {
+    // canonicalize() adds a verbatim prefix; client configs also use ordinary paths.
+    let path = path.replace('\\', "/");
+    let path = match path.strip_prefix("//?/UNC/") {
+        Some(unc) => format!("//{unc}"),
+        None => path.strip_prefix("//?/").unwrap_or(&path).to_owned(),
+    };
+    path.to_ascii_lowercase()
 }
 
 fn choose_scope() -> Result<McpScope> {
@@ -110,10 +163,10 @@ fn prepare(
         };
         let local = if target.name == "claude" && path == &global {
             let config = read_json(path)?;
-            json_entries(
-                &config["projects"][root.to_string_lossy().as_ref()]["mcpServers"],
-                false,
-            )
+            claude_project_keys(&config, root)
+                .into_iter()
+                .flat_map(|key| json_entries(&config["projects"][&key]["mcpServers"], false))
+                .collect()
         } else {
             vec![]
         };
@@ -169,17 +222,28 @@ fn render_claude_local(path: &Path, project: &Path, contents: Option<&str>) -> R
     };
     let root = CstRootNode::parse(&text, &ParseOptions::default())
         .with_context(|| format!("Cannot parse {}", path.display()))?;
-    let servers = root
-        .object_value()
-        .and_then(|config| config.object_value("projects"))
-        .and_then(|projects| projects.object_value(project.to_string_lossy().as_ref()))
-        .and_then(|project| project.object_value("mcpServers"))
-        .context("Claude local MCP servers must be an object")?;
-    merge_servers(
-        &servers,
-        json!({ "type": "stdio", "command": "sensei", "args": ["mcp"] }),
-        false,
-    )?;
+    let config = root
+        .to_serde_value()
+        .context("Claude configuration must be an object")?;
+    for key in claude_project_keys(&config, project) {
+        if !json_entries(&config["projects"][&key]["mcpServers"], false)
+            .iter()
+            .any(|entry| !entry.valid)
+        {
+            continue;
+        }
+        let servers = root
+            .object_value()
+            .and_then(|config| config.object_value("projects"))
+            .and_then(|projects| projects.object_value(&key))
+            .and_then(|project| project.object_value("mcpServers"))
+            .context("Claude local MCP servers must be an object")?;
+        merge_servers(
+            &servers,
+            json!({ "type": "stdio", "command": "sensei", "args": ["mcp"] }),
+            false,
+        )?;
+    }
     Ok(with_newline(root.to_string()))
 }
 
@@ -537,7 +601,7 @@ fn resolve(names: &[String]) -> Result<Vec<&'static Target>> {
 /// Offer the installed agents, or explain how to choose without a terminal.
 fn choose_installed() -> Result<Vec<&'static Target>> {
     let search = Search::system();
-    let home = dirs::home_dir();
+    let home = home_dir();
     let installed: Vec<&'static Target> = TARGETS
         .iter()
         .filter(|target| target.is_installed(&search, home.as_deref()))
@@ -685,6 +749,73 @@ fn with_newline(mut text: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirected_profiles_take_precedence_and_empty_profiles_fall_back() {
+        let home = PathBuf::from("redirected-profile");
+        assert_eq!(
+            home_dir_with_profile(Some(home.clone().into_os_string())),
+            Some(home)
+        );
+        assert_eq!(home_dir_with_profile(None), dirs::home_dir());
+        assert_eq!(
+            home_dir_with_profile(Some(std::ffi::OsString::new())),
+            dirs::home_dir()
+        );
+    }
+
+    #[test]
+    fn windows_project_normalization_handles_verbatim_disk_and_unc_paths() {
+        for (configured, expected) in [
+            (r"C:\Users\Alice\Project", "c:/users/alice/project"),
+            (r"\\?\C:\Users\Alice\Project", "c:/users/alice/project"),
+            ("C:/Users/Alice/Project", "c:/users/alice/project"),
+            (r"\\server\share\Project", "//server/share/project"),
+            (r"\\?\UNC\server\share\Project", "//server/share/project"),
+            (r"\\?\C:\项目\Project", "c:/项目/project"),
+        ] {
+            assert_eq!(normalize_windows_project(configured), expected);
+        }
+        assert_ne!(
+            normalize_windows_project(r"C:\Project"),
+            normalize_windows_project(r"C:\Project-other")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_project_lookup_matches_all_equivalent_keys_only() {
+        let project = Path::new(r"C:\Users\Alice\Project");
+        let config = serde_json::json!({"projects": {
+            r"C:\Users\Alice\Project": {},
+            r"\\?\C:\Users\Alice\Project": {},
+            "c:/users/alice/project": {},
+            r"C:\Users\Alice\Project-other": {}
+        }});
+        assert_eq!(claude_project_keys(&config, project).len(), 3);
+        assert_eq!(
+            claude_project_keys(&config, Path::new(r"\\?\C:\Users\Alice\Project")).len(),
+            3
+        );
+        assert!(claude_project_keys(&config, Path::new(r"C:\Users\Bob\Project")).is_empty());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_project_lookup_preserves_case_and_literal_backslashes() {
+        assert!(!project_matches(
+            "/projects/Example",
+            Path::new("/projects/example")
+        ));
+        assert!(!project_matches(
+            r"/projects/a\b",
+            Path::new("/projects/a/b")
+        ));
+        assert!(project_matches(
+            "/projects/example",
+            Path::new("/projects/example")
+        ));
+    }
 
     #[test]
     fn finds_agents_by_name_and_alias() {
