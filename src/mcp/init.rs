@@ -94,8 +94,19 @@ fn claude_project_keys(config: &serde_json::Value, project: &Path) -> Vec<String
 fn project_matches(configured: &str, project: &Path) -> bool {
     #[cfg(windows)]
     {
-        normalize_windows_project(configured)
-            == normalize_windows_project(&project.to_string_lossy())
+        // Resolving the path also expands 8.3 short names such as RUNNER~1,
+        // which string normalization alone cannot match.
+        let forms = |path: &Path| {
+            let mut forms = vec![normalize_windows_project(&path.to_string_lossy())];
+            if let Ok(resolved) = std::fs::canonicalize(path) {
+                forms.push(normalize_windows_project(&resolved.to_string_lossy()));
+            }
+            forms
+        };
+        let project = forms(project);
+        forms(Path::new(configured))
+            .iter()
+            .any(|form| project.contains(form))
     }
     #[cfg(not(windows))]
     {
