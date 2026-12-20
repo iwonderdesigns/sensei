@@ -1,0 +1,332 @@
+//! Fixed, content-free commands shared by the CLI and companion.
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+const IO_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const ACK_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+    Ping,
+    Toggle,
+    Note,
+    Memory,
+    Record,
+}
+
+impl Action {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Ping => "ping",
+            Self::Toggle => "toggle",
+            Self::Note => "note",
+            Self::Memory => "memory",
+            Self::Record => "record",
+        }
+    }
+    fn parse(line: &str) -> Option<Self> {
+        [
+            Self::Ping,
+            Self::Toggle,
+            Self::Note,
+            Self::Memory,
+            Self::Record,
+        ]
+        .into_iter()
+        .find(|a| line == format!("v1 {}", a.name()))
+    }
+}
+
+pub(crate) struct Paths {
+    pub(crate) catalog: PathBuf,
+}
+
+impl Paths {
+    pub(crate) fn discover() -> io::Result<Self> {
+        let path = std::env::var_os("SENSEI_CATALOG")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|h| h.join(".config/sensei/sensei.db")))
+            .ok_or_else(|| io::Error::other("Missing home directory"))?;
+        Self::new(&path)
+    }
+    pub(crate) fn new(path: &Path) -> io::Result<Self> {
+        let path = std::path::absolute(path)?;
+        fs::create_dir_all(
+            path.parent()
+                .ok_or_else(|| io::Error::other("Invalid catalog path"))?,
+        )?;
+        let catalog = match path.canonicalize() {
+            Ok(path) => path,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                path.parent().unwrap().canonicalize()?.join(
+                    path.file_name()
+                        .ok_or_else(|| io::Error::other("Invalid catalog path"))?,
+                )
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(Self { catalog })
+    }
+    pub(crate) fn sidecar(&self, suffix: &str) -> PathBuf {
+        let mut name = self.catalog.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    }
+    pub(crate) fn endpoint(&self) -> io::Result<PathBuf> {
+        // A separate namespace keeps these commands away from the server socket.
+        let uid = unsafe { libc::geteuid() };
+        let dir = PathBuf::from(format!("/tmp/sensei-companion-{uid}"));
+        private_directory(&dir, uid)?;
+        let hash = format!(
+            "{:x}",
+            Sha256::digest(self.catalog.as_os_str().as_encoded_bytes())
+        );
+        Ok(dir.join(format!("{}.sock", &hash[..32])))
+    }
+}
+
+fn private_directory(dir: &Path, uid: u32) -> io::Result<()> {
+    if let Err(e) = fs::DirBuilder::new().mode(0o700).create(dir)
+        && e.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(e);
+    }
+    let meta = dir.symlink_metadata()?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Unsafe companion socket directory",
+        ));
+    }
+    Ok(())
+}
+
+fn line(stream: &mut UnixStream, timeout: Duration) -> io::Result<String> {
+    let start = Instant::now();
+    let mut bytes = Vec::new();
+    loop {
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let mut byte = [0];
+        stream.read_exact(&mut byte)?;
+        if byte[0] == b'\n' {
+            break;
+        }
+        if bytes.len() == 32 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        bytes.push(byte[0]);
+    }
+    String::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+/// Once this starts writing, an error is ambiguous. Callers must not retry it.
+pub(crate) fn request(mut stream: UnixStream, action: Action) -> io::Result<String> {
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    writeln!(stream, "v1 {}", action.name())?;
+    line(&mut stream, ACK_TIMEOUT)
+}
+
+pub(crate) struct Listener {
+    path: PathBuf,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Listener {
+    /// The caller must hold the catalog's instance lock before replacing a stale socket.
+    pub(crate) fn bind(
+        path: PathBuf,
+        dispatch: impl Fn(Action) -> &'static str + Send + 'static,
+    ) -> io::Result<Self> {
+        match path.symlink_metadata() {
+            Ok(_) => fs::remove_file(&path)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let listener = UnixListener::bind(&path)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let worker = thread::Builder::new()
+            .name("companion-commands".into())
+            .spawn(move || {
+                while !stopped.load(Ordering::Acquire) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let response = match line(&mut stream, IO_TIMEOUT)
+                                .ok()
+                                .and_then(|s| Action::parse(&s))
+                            {
+                                Some(action) => dispatch(action),
+                                None => "invalid",
+                            };
+                            let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+                            let _ = writeln!(stream, "{response}");
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(10))
+                        }
+                        Err(_) => break,
+                    }
+                }
+            })?;
+        Ok(Self {
+            path,
+            stop,
+            worker: Some(worker),
+        })
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn catalog_aliases_share_an_endpoint_and_other_catalogs_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = dir.path().join("test.db");
+        let paths = Paths::new(&catalog).unwrap();
+        let before_creation = paths.endpoint().unwrap();
+        fs::write(&catalog, []).unwrap();
+        let alias = dir.path().join("alias.db");
+        std::os::unix::fs::symlink(&catalog, &alias).unwrap();
+        assert_eq!(
+            before_creation,
+            Paths::new(&alias).unwrap().endpoint().unwrap()
+        );
+        assert_eq!(
+            paths.sidecar(".desktop.lock"),
+            Paths::new(&alias).unwrap().sidecar(".desktop.lock")
+        );
+        assert_ne!(
+            before_creation,
+            Paths::new(&dir.path().join("other.db"))
+                .unwrap()
+                .endpoint()
+                .unwrap()
+        );
+        assert!(before_creation.as_os_str().len() < 104);
+    }
+    #[test]
+    fn private_directories_reject_symlinks_and_shared_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let uid = unsafe { libc::geteuid() };
+        let private = dir.path().join("private");
+        private_directory(&private, uid).unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&private, &alias).unwrap();
+        assert!(private_directory(&alias, uid).is_err());
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(private_directory(&private, uid).is_err());
+    }
+    #[test]
+    fn listener_recovers_stale_sockets_and_dispatches_concurrent_requests_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("commands.sock");
+        drop(UnixListener::bind(&socket).unwrap());
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let dispatched = count.clone();
+        let listener = Listener::bind(socket.clone(), move |_| {
+            dispatched.fetch_add(1, Ordering::Relaxed);
+            "ok"
+        })
+        .unwrap();
+        assert_eq!(socket.symlink_metadata().unwrap().mode() & 0o777, 0o600);
+        let workers: Vec<_> = (0..12)
+            .map(|_| {
+                let socket = socket.clone();
+                thread::spawn(move || {
+                    request(UnixStream::connect(socket).unwrap(), Action::Memory).unwrap()
+                })
+            })
+            .collect();
+        for worker in workers {
+            assert_eq!(worker.join().unwrap(), "ok");
+        }
+        assert_eq!(count.load(Ordering::Relaxed), 12);
+        drop(listener);
+        assert!(!socket.exists());
+    }
+    #[test]
+    fn a_lost_acknowledgement_does_not_replay_the_action() {
+        let (mut server, client) = UnixStream::pair().unwrap();
+        let worker = thread::spawn(move || {
+            assert_eq!(line(&mut server, IO_TIMEOUT).unwrap(), "v1 record");
+            // Close after accepting the action, before acknowledging it.
+        });
+        assert!(request(client, Action::Record).is_err());
+        worker.join().unwrap();
+    }
+    #[test]
+    fn protocol_accepts_only_fixed_versioned_actions() {
+        for action in [
+            Action::Ping,
+            Action::Toggle,
+            Action::Note,
+            Action::Memory,
+            Action::Record,
+        ] {
+            assert_eq!(
+                Action::parse(&format!("v1 {}", action.name())),
+                Some(action)
+            );
+        }
+        for input in [
+            "record",
+            "v2 record",
+            "v1 quit",
+            "v1 note extra",
+            "v1 note\nv1 record",
+        ] {
+            assert_eq!(Action::parse(input), None);
+        }
+    }
+    #[test]
+    fn bounded_frames_reject_truncation_and_oversize() {
+        for bytes in [b"v1 note".as_slice(), &[b'x'; 34]] {
+            let (mut reader, mut writer) = UnixStream::pair().unwrap();
+            writer.write_all(bytes).unwrap();
+            drop(writer);
+            assert!(line(&mut reader, IO_TIMEOUT).is_err());
+        }
+    }
+    #[test]
+    fn requests_wait_for_dispatch_acknowledgement() {
+        let (reader, writer) = UnixStream::pair().unwrap();
+        let worker = thread::spawn(move || request(writer, Action::Note).unwrap());
+        let mut reader = reader;
+        assert_eq!(line(&mut reader, IO_TIMEOUT).unwrap(), "v1 note");
+        writeln!(reader, "ok").unwrap();
+        assert_eq!(worker.join().unwrap(), "ok");
+    }
+}

@@ -7,15 +7,7 @@ use std::{
 
 /// The Sensei CLI installed beside this companion.
 fn cli() -> Option<PathBuf> {
-    Some(
-        std::env::current_exe()
-            .ok()?
-            .with_file_name(if cfg!(windows) {
-                "sensei.exe"
-            } else {
-                "sensei"
-            }),
-    )
+    Some(std::env::current_exe().ok()?.with_file_name("sensei"))
 }
 
 /// Ask the CLI beside this companion, which an update has replaced, to
@@ -27,9 +19,6 @@ pub fn replace_companion() -> bool {
     let mut cmd = Command::new(cli);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x00000200 | 0x08000000);
     cmd.args(["companion", "replace", &std::process::id().to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -40,8 +29,6 @@ pub fn replace_companion() -> bool {
 
 pub fn call(path: &str, body: Value) -> Option<Value> {
     let mut cmd = Command::new(cli()?);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x08000000);
     let mut child = cmd
         .args(["server", "desktop"])
         .stdin(Stdio::piped())

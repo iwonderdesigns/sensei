@@ -21,6 +21,11 @@ Run from the repository root:
 cargo run --bin sensei-screenshots --features screenshots -- docs/public
 ```
 
+On Linux, set `SENSEI_SCREENSHOT_FONT` to an installed monospace TTF, for example
+`SENSEI_SCREENSHOT_FONT=/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf`.
+The fixtures use a fixed synthetic Omarchy palette so the active desktop theme
+does not change documentation images.
+
 This writes PNGs to:
 
 - `docs/public/recording/{library,sources,transcript,capture,summary}.png`

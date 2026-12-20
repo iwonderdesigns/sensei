@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Use this workflow only in the sensei repository (`iwonderdesigns/sensei`). A release
 is started by pushing an annotated `vMAJOR.MINOR.PATCH` tag. The Release
-workflow then builds macOS, Linux, and Windows archives on a macOS runner,
+workflow then builds macOS and Linux archives on a macOS runner,
 signs and notarizes the macOS binaries, publishes the GitHub Release, and
 updates the `sensei` cask in `iwonderdesigns/homebrew-tap`.
 
@@ -124,8 +124,8 @@ updates the `sensei` cask in `iwonderdesigns/homebrew-tap`.
    ```
 
    The run includes Apple notarization and can take 15 to 30 minutes. Confirm
-   that the release lists five archives (darwin arm64 CLI and app, linux arm64/amd64,
-   windows amd64 zip) plus `checksums.txt`, and that the workflow log shows the
+   that the release lists four archives (darwin arm64 CLI and app, linux arm64 and amd64)
+   plus `checksums.txt`, and that the workflow log shows the
    sign-and-notarize and Homebrew cask steps succeeded. If you cannot wait for
    the run, report that publication is still pending, with the run URL. Report
    the commit SHA, the tag, validation results, and whether the tree is clean.

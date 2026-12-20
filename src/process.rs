@@ -74,11 +74,9 @@ pub fn run(
     input: Option<Input>,
     control: &Control,
 ) -> Result<Output> {
-    let command = Command::new(program);
-    #[cfg(unix)]
-    let mut command = command;
-    // Providers can bypass redirected streams by opening /dev/tty or the
-    // Windows console directly. Never let a prompt take over Sensei's UI.
+    let mut command = Command::new(program);
+    // Providers can bypass redirected streams by opening /dev/tty.
+    // Never let a prompt take over Sensei's UI.
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -114,12 +112,6 @@ fn run_command(
 ) -> Result<Output> {
     if control.is_cancelled() {
         return Err(Cancelled.into());
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = command
         .args(args)

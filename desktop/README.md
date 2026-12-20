@@ -4,10 +4,17 @@
 
 On Linux, the [Linux installer](../README.md#install-on-linux) adds the companion to the application menu.
 
-For manual installs on Windows and Linux, extract both executables from a [release archive](https://github.com/iwonderdesigns/sensei/releases)
-newer than v0.12.0. Keep them together and run `.\sensei.exe companion` in PowerShell
-or `./sensei companion` on Linux. See [Windows and Linux](#windows-and-linux) for
-source builds and tray requirements.
+For manual installs on Linux, extract both executables from a [release archive](https://github.com/iwonderdesigns/sensei/releases)
+newer than v0.12.0. Keep them together and run `./sensei companion`. See [Linux](#linux) for
+source builds and optional tray integration.
+
+macOS and Omarchy are the first-class desktop targets; other Linux desktops are
+best effort. The companion and TUI follow Omarchy's active theme. Quick capture
+is available through CLI commands and opt-in bindings below. The shell
+widget remains [planned](../plans/omarchy-platform.md).
+Windows support is discontinued with no
+final build. Existing downloads remain available but receive no further updates;
+older Windows updaters may fail to find a newer download.
 
 ### macOS
 
@@ -38,15 +45,28 @@ sensei companion start    # launch it unless it is already running (same as sens
 sensei companion stop     # quit it
 sensei companion restart  # quit it and launch it again
 sensei companion status   # show whether it is running, and its PID
+sensei companion toggle   # show or hide the window; start on demand
+sensei companion note     # open the quick note editor; keep its draft
+sensei companion memory   # open the quick memory editor; keep its draft
+sensei companion record   # reconcile server state, then start or stop recording
 ```
+
+The four action commands use a private Unix socket scoped to the catalog,
+including `SENSEI_CATALOG`. Concurrent cold invocations share one startup.
+Success means the event loop accepted the action, not that a note was saved or
+audio capture succeeded. Check the recording status for the result. A recording
+command already in progress returns a busy error instead of queuing another toggle.
+Actions with an unconfirmed acknowledgement are never automatically replayed;
+check Sensei before invoking them again. An older running companion needs an
+explicit `sensei companion restart` before it accepts these commands.
 
 After an update the companion restarts itself, once its window is closed, no request is running and no draft holds text. Recordings run in the server, so a restart never interrupts one.
 
-The app appears in the menu bar or system tray as a bearded teacher in a wide hat. On macOS it bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
+When enabled, the app appears in the menu bar or system tray as a bearded teacher in a wide hat. On macOS it bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 
 The tray menu offers **Show Companion** / **Hide Companion**, **Bring to Front** (enabled while the window is open), **Start Recording** / **Stop Recording**, **Add Memory**, **Add Note**, **Quit Sensei Companion**, and the companion and server versions at the bottom. Clicking the icon opens the menu; use **Bring to Front** to raise an open window above other apps. Registered global shortcuts appear right-aligned in the menu as native accelerators.
 
-| Action | macOS | Windows / Linux (X11) |
+| Action | macOS | Linux (X11) |
 | --- | --- | --- |
 | Add Note | ⌘⌥N | Ctrl+Alt+N |
 | Add Memory | ⌘⌥M | Ctrl+Alt+M |
@@ -97,28 +117,69 @@ cargo test --locked --manifest-path desktop/Cargo.toml
 
 The build script signs locally with an ad hoc signature by default. Set `SENSEI_SIGN_IDENTITY` for a stable signing identity and `PROFILE=release` for optimized builds. The script does not notarize or install the app. To start at login, add the built app in System Settings → General → Login Items.
 
-### Windows and Linux
+### Linux
 
-These builds are experimental. From the repository root, build matching binaries with
+Use the [portable tarball installer](../README.md#install-on-linux) on any
+supported glibc distribution, or the [Arch recipe](../packaging/arch/README.md)
+on Arch/Omarchy. The tarball installer is always user-local; `--user` remains
+a compatibility alias. New releases no longer include DEB or RPM packages.
+Existing package users must [migrate explicitly](../README.md#linux-package-migration).
+Both installation methods keep the CLI and companion versions together.
+
+On Omarchy, the companion and TUI read `colors.toml` and `shell.toml` from
+`~/.local/state/omarchy/current/theme/`. They reload changes automatically,
+including replacement of the theme directory. The companion follows the shell's
+base font size, system monospace font family, control borders, focus and selection colors.
+Font family changes follow Omarchy's fontconfig settings when `fc-match` is available,
+with bundled fonts as a fallback. Theme changes keep
+drafts and selection intact. The TUI leaves font choice to your terminal and
+respects `NO_COLOR` and `TERM=dumb`, with 16-color and 256-color fallbacks.
+Missing or malformed palettes use the existing default styling; missing or
+malformed shell settings use palette-based defaults. macOS styling is unchanged.
+
+From the repository root, build matching binaries with
 `cargo build --locked --bin sensei` and
 `cargo build --locked --manifest-path desktop/Cargo.toml --target-dir target`.
 Keep both executables together and launch the companion with `target/debug/sensei companion`.
-With [Task](https://taskfile.dev/) installed, `task desktop:dev:linux` or `task desktop:dev:windows`
+With [Task](https://taskfile.dev/) installed, `task desktop:dev:linux`
 runs these builds and launches the companion in one step.
 
-Use the tray menu or global shortcuts (`Ctrl+Alt+N`, `Ctrl+Alt+M`, `Ctrl+Alt+R`) to add notes and memories or start and stop recording. Windows opens the window at launch and captures
-the default WASAPI playback device. Linux needs PulseAudio or PipeWire-Pulse
-with `pactl` and `parec` on PATH. Restart the server and companion after installing
+Use the CLI actions, optional tray menu, or X11 global shortcuts (`Ctrl+Alt+N`, `Ctrl+Alt+M`, `Ctrl+Alt+R`) to add notes and memories or start and stop recording. Linux needs PulseAudio or PipeWire-Pulse
+with `pactl` and `parec` on PATH (`libpulse` on Arch, `pulseaudio-utils` on
+Debian/Ubuntu/Fedora). The Arch package declares these runtime dependencies;
+tarball users install them separately. Restart the server and companion after installing
 the tools. Linux uses the StatusNotifierItem tray backend and requires X11 for
 global shortcuts. See [recording requirements](../README.md#requirements)
 and [saved-file transcription](../README.md#transcription).
 
-On Linux the companion starts with its window closed. Right-click the Sensei
-tray icon and choose **Show Companion**, **Add Note** or **Add Memory**. On Sway or Hyprland
-with Waybar, add `"tray"` to the existing `modules-right` list in your Waybar
-configuration and reload Waybar. The bar and Sensei must run in the same
-D-Bus user session. Run `sensei companion` in a terminal to check for a missing
-tray host on systems with `busctl`.
+On Linux the companion starts with its window closed. Use `sensei companion toggle`,
+`note` or `memory` to open it without a tray. When `busctl` detects a registered
+StatusNotifierItem host in the same D-Bus user session, the companion also adds a
+tray icon. Without a host (or if detection fails), it runs without an icon.
+To disable the tray explicitly, quit it and start with
+`SENSEI_COMPANION_TRAY=0 sensei companion`. Native X11 shortcuts are registered
+with the tray; without it, use desktop bindings to the CLI actions.
+
+#### Opt-in Hyprland bindings
+
+Ensure `sensei` is on your graphical session's PATH. Check existing bindings
+before choosing keys (`omarchy menu keybindings --print` on current Omarchy).
+Copy the [Lua example](../packaging/linux/hyprland-bindings.lua) into your
+user `~/.config/hypr/bindings.lua` on Lua-based Omarchy:
+
+```lua
+o.bind("SUPER + CTRL + ALT + S", "Sensei", "sensei companion toggle")
+o.bind("SUPER + CTRL + ALT + N", "Sensei note", "sensei companion note")
+o.bind("SUPER + CTRL + ALT + M", "Sensei memory", "sensei companion memory")
+o.bind("SUPER + CTRL + ALT + R", "Sensei recording", "sensei companion record")
+```
+
+If a key is occupied, choose another or use `o.rebind` deliberately. For older
+Hyprland `.conf` configurations, use the
+[`.conf` example](../packaging/linux/hyprland-bindings.conf) in your user bindings
+file instead. Do not use both examples. Run `hyprctl reload` and
+`hyprctl configerrors` after applying bindings. Remove those lines to undo them.
+Nothing installs these bindings or changes your desktop configuration automatically.
 
 On Wayland desktops with layer-shell support (including Hyprland and Sway), the
 companion opens as a centered overlay above applications, not as a tiled window

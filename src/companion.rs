@@ -4,7 +4,10 @@
 //! process ID in `<catalog>.desktop.pid`. The lock is the source of truth: a
 //! PID is only signalled while the lock is held, so a stale file never stops
 //! an unrelated process.
-use crate::{catalog::Catalog, cli::CompanionCommand};
+use crate::{
+    cli::CompanionCommand,
+    companion_ipc::{self as ipc, Action},
+};
 use anyhow::{Context, Result, bail, ensure};
 use fs4::FileExt;
 use std::{
@@ -22,6 +25,10 @@ const POLL: Duration = Duration::from_millis(100);
 pub fn run(command: Option<CompanionCommand>) -> Result<()> {
     let companion = Companion::open()?;
     match command.unwrap_or(CompanionCommand::Start) {
+        CompanionCommand::Toggle => companion.action(Action::Toggle),
+        CompanionCommand::Note => companion.action(Action::Note),
+        CompanionCommand::Memory => companion.action(Action::Memory),
+        CompanionCommand::Record => companion.action(Action::Record),
         CompanionCommand::Start => companion.start(),
         CompanionCommand::Stop => {
             if companion.stop()? {
@@ -63,25 +70,18 @@ pub(crate) fn running() -> Result<bool> {
 }
 
 struct Companion {
+    paths: ipc::Paths,
     lock: PathBuf,
     pid: PathBuf,
 }
 
 impl Companion {
     fn open() -> Result<Self> {
-        // The companion resolves the same path: SENSEI_CATALOG or the default.
-        let catalog = Catalog::default_path()?;
-        if let Some(parent) = catalog.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let sidecar = |suffix: &str| {
-            let mut name = catalog.as_os_str().to_owned();
-            name.push(suffix);
-            PathBuf::from(name)
-        };
+        let paths = ipc::Paths::discover()?;
         Ok(Self {
-            lock: sidecar(".desktop.lock"),
-            pid: sidecar(".desktop.pid"),
+            lock: paths.sidecar(".desktop.lock"),
+            pid: paths.sidecar(".desktop.pid"),
+            paths,
         })
     }
 
@@ -115,29 +115,78 @@ impl Companion {
             }
             return Ok(());
         }
-        let mut child = launch()?;
+        self.ensure_ready()?;
+        match self.pid() {
+            Some(pid) => println!("Sensei companion started (PID {pid})"),
+            None => println!("Sensei companion started"),
+        }
+        Ok(())
+    }
+
+    fn ensure_ready(&self) -> Result<()> {
         let start = Instant::now();
+        // Serialize cold launches across CLI processes, not the actions themselves.
+        let startup = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.paths.sidecar(".desktop.start.lock"))?;
         loop {
-            if self.running()? {
-                break;
+            match FileExt::try_lock(&startup) {
+                Ok(()) => break,
+                Err(fs4::TryLockError::WouldBlock) => {
+                    ensure!(
+                        start.elapsed() < STARTUP,
+                        "Another companion startup is still pending; no action was sent"
+                    );
+                    thread::sleep(POLL);
+                }
+                Err(e) => return Err(e.into()),
             }
-            if let Some(status) = child.try_wait()? {
+        }
+        let endpoint = self.paths.endpoint()?;
+        let mut child = if self.running()? {
+            None
+        } else {
+            Some(launch(&self.paths.catalog)?)
+        };
+        loop {
+            if self.running()?
+                && let Ok(stream) = std::os::unix::net::UnixStream::connect(&endpoint)
+                && ipc::request(stream, Action::Ping).is_ok_and(|reply| reply == "ok")
+            {
+                return Ok(());
+            }
+            if let Some(child) = &mut child
+                && let Some(status) = child.try_wait()?
+            {
                 // Another launch may have won the instance lock.
                 ensure!(
                     self.running()?,
                     "Sensei companion exited during startup ({status})"
                 );
-                break;
             }
             ensure!(
                 start.elapsed() < STARTUP,
-                "Sensei companion startup still pending. Check sensei companion status"
+                "Sensei companion command socket is not ready. Check `sensei companion status`; restart an older companion with `sensei companion restart`"
             );
             thread::sleep(POLL);
         }
-        match self.pid() {
-            Some(pid) => println!("Sensei companion started (PID {pid})"),
-            None => println!("Sensei companion started"),
+    }
+
+    fn action(&self, action: Action) -> Result<()> {
+        self.ensure_ready()?;
+        let stream = std::os::unix::net::UnixStream::connect(self.paths.endpoint()?)
+            .context("Cannot connect to the companion; no action was sent")?;
+        let reply = ipc::request(stream, action)
+            .context("Companion action unconfirmed. It was not retried; check Sensei before invoking it again")?;
+        match reply.as_str() {
+            "ok" => println!("Sensei companion {} accepted", action.name()),
+            "busy" => bail!("Recording control is busy; this command was not queued"),
+            _ => bail!(
+                "Companion action unconfirmed. It was not retried; check Sensei before invoking it again"
+            ),
         }
         Ok(())
     }
@@ -194,31 +243,12 @@ fn terminate(pid: u32) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-fn terminate(pid: u32) -> Result<()> {
-    let taskkill = std::env::var_os("SystemRoot")
-        .map(|root| PathBuf::from(root).join("System32").join("taskkill.exe"))
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| "taskkill".into());
-    let output = Command::new(taskkill)
-        .args(["/F", "/PID", &pid.to_string()])
-        .stdin(Stdio::null())
-        .output()
-        .context("Cannot stop the Sensei companion")?;
-    ensure!(
-        output.status.success(),
-        "Cannot stop the Sensei companion: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    Ok(())
-}
-
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(unix))]
 fn terminate(_: u32) -> Result<()> {
     bail!("Stopping the Sensei companion is not supported on this platform")
 }
 
-fn launch() -> Result<std::process::Child> {
+fn launch(catalog: &std::path::Path) -> Result<std::process::Child> {
     // Resolve relative to the CLI, never a potentially untrusted working directory.
     let exe = std::env::current_exe()?;
     let dir = exe
@@ -245,33 +275,13 @@ fn launch() -> Result<std::process::Child> {
             "Sensei companion not found. On macOS run `sensei companion install`, or install sensei-desktop alongside the CLI."
         );
     }
-    // ksni waits for a tray host even when the session has none.
-    #[cfg(target_os = "linux")]
-    if let Ok(probe) = Command::new("busctl")
-        .args([
-            "--user",
-            "--timeout=1s",
-            "get-property",
-            "org.kde.StatusNotifierWatcher",
-            "/StatusNotifierWatcher",
-            "org.kde.StatusNotifierWatcher",
-            "IsStatusNotifierHostRegistered",
-        ])
-        .output()
-        && (!probe.status.success() || probe.stdout.trim_ascii() == b"b false")
-    {
-        eprintln!(
-            "Could not detect a system tray. Sensei needs a StatusNotifierItem host. On Sway or Hyprland, enable the Waybar tray module."
-        );
-    }
     let mut command = Command::new(desktop);
+    command.env("SENSEI_CATALOG", catalog);
     #[cfg(unix)]
     {
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         crate::process::pass_only_stdio(&mut command);
     }
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x00000008 | 0x00000200);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -369,7 +379,6 @@ mod tests {
 
         assert!(migrate_launcher(&launcher, &executable, LAUNCHER)?);
         let migrated = fs::read_to_string(&launcher)?;
-        // Compare lines: a Windows checkout gives the template CRLF endings.
         let exec = format!("Exec=\"{}\" companion", executable.display());
         assert!(migrated.lines().any(|line| line == exec), "{migrated}");
         // Already current.

@@ -66,8 +66,11 @@ impl eframe::App for Capture {
             ctx.send_viewport_cmd(Window::Close);
             return;
         };
-        ctx.set_visuals(egui::Visuals::dark());
-        ctx.style_mut(style::configure);
+        style::configure_context(
+            ctx,
+            Some(super::omarchy_theme::OmarchyTheme::screenshot_preview()),
+        );
+        ctx.input_mut(|input| input.pointer = Default::default());
         scene.app.draw_window(ctx, (16, 12), false);
         self.settle = self.settle.saturating_add(1);
         if self.settle >= 4 && !self.requested {
@@ -86,6 +89,9 @@ pub fn render(dir: &Path) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(SIZE)
+            .with_min_inner_size(SIZE)
+            .with_max_inner_size(SIZE)
+            .with_resizable(false)
             .with_decorations(false)
             .with_active(false),
         centered: true,
@@ -119,6 +125,10 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
         tx: Sender(tx, Arc::new(Mutex::new(ctx))),
         rx,
         tray: None,
+        _commands: None,
+        theme: super::omarchy_theme::ThemeLoader::new(),
+        #[cfg(target_os = "linux")]
+        fonts: Default::default(),
         drafts: Default::default(),
         adding: [false; 2],
         mode,
@@ -143,7 +153,7 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
         session: json!({"state": "idle", "available": true}),
         session_at: Instant::now(),
         pending: false,
-        stop_after_poll: None,
+        record_control: Default::default(),
         dismissed: None,
         poll: None,
         server_checked: Some(Instant::now()),
@@ -316,4 +326,47 @@ fn scenes(ctx: egui::Context) -> Vec<Scene> {
             app: memories,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::omarchy_theme::{OmarchyTheme, Rgb};
+
+    #[test]
+    fn editing_survives_light_dark_and_fallback_redraws() {
+        let ctx = egui::Context::default();
+        style::install_fonts(&ctx);
+        let mut app = base_app(ctx.clone(), Mode::Notes);
+        app.adding[NOTE_SLOT] = true;
+        app.focus = true;
+        app.drafts[NOTE_SLOT].body = "Unsaved fixture note".into();
+        let selected = app.notes.selected.clone();
+        let dark = OmarchyTheme::screenshot_preview();
+        let mut light = dark;
+        light.dark = false;
+        light.colors.background = Rgb::new(245, 242, 232);
+        light.colors.foreground = Rgb::new(40, 40, 32);
+        light.colors.lighter_background = Rgb::new(255, 253, 247);
+        light.shell.bar_background = light.colors.background;
+        light.shell.bar_text = light.colors.foreground;
+        light.shell.font_size = 14.;
+        for theme in [Some(dark), Some(light), None, Some(dark)] {
+            style::configure_context(&ctx, theme);
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE.into())),
+                    ..Default::default()
+                },
+                |ctx| {
+                    assert!(app.draw_window(ctx, (16, 12), false).is_none());
+                },
+            );
+            assert!(!output.shapes.is_empty());
+            assert_eq!(app.drafts[NOTE_SLOT].body, "Unsaved fixture note");
+            assert_eq!(app.notes.selected, selected);
+            assert!(app.adding[NOTE_SLOT]);
+            assert!(ctx.memory(|memory| memory.focused()).is_some());
+        }
+    }
 }

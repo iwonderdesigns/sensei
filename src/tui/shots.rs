@@ -6,6 +6,7 @@ use super::{
     memory, notes,
     recording::RecordingTab,
     secrets::{self, SecretsTab},
+    theme,
 };
 use crate::{catalog::Catalog, transcription::Segment};
 use ab_glyph::{Font, FontArc, PxScale, point};
@@ -44,6 +45,7 @@ pub(crate) fn render(dir: &Path) -> Result<()> {
         std::env::remove_var("NO_COLOR");
         std::env::set_var("TERM", "xterm-256color");
     }
+    theme::use_screenshot_theme();
     let font = load_font()?;
     let recording = recording_scenes()?;
     for scene in recording {

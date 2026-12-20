@@ -3,7 +3,7 @@ version: 2
 project_name: sensei
 
 # Swift bridge for ScreenCaptureKit only builds on a macOS host, so releases run
-# on macOS: Apple targets use Cargo, Linux uses Zig, and Windows uses MinGW.
+# on macOS: Apple targets use Cargo and Linux uses Zig.
 builds:
   - id: sensei-macos
     builder: rust
@@ -26,21 +26,6 @@ builds:
       - aarch64-unknown-linux-gnu
     env:
       - SENSEI_VERSION=v{{ .Version }}
-  - id: sensei-windows
-    builder: rust
-    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
-    binary: sensei
-    command: build
-    flags: [--release, --locked]
-    targets:
-      - x86_64-pc-windows-gnu
-    env:
-      - SENSEI_VERSION=v{{ .Version }}
-      - CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
-      - CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
-      - CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++
-      - AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
-
   - id: desktop-linux
     builder: rust
     tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
@@ -52,21 +37,6 @@ builds:
       - aarch64-unknown-linux-gnu
     env:
       - SENSEI_VERSION=v{{ .Version }}
-  - id: desktop-windows
-    builder: rust
-    tool: '{{ if isEnvSet "SENSEI_PREBUILT_DIR" }}./scripts/release-binary.sh{{ else }}cargo{{ end }}'
-    binary: sensei-desktop
-    command: build
-    flags: [--release, --locked, --manifest-path=desktop/Cargo.toml, --target-dir=target]
-    targets:
-      - x86_64-pc-windows-gnu
-    env:
-      - SENSEI_VERSION=v{{ .Version }}
-      - CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
-      - CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
-      - CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++
-      - AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
-
 notarize:
   macos:
     - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
@@ -90,11 +60,6 @@ archives:
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - README.md
-  - id: windows
-    ids: [sensei-windows, desktop-windows]
-    formats: [zip]
-    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
-    files: [README.md]
   - id: linux
     ids: [sensei-linux, desktop-linux]
     formats: [tar.gz]
@@ -105,50 +70,6 @@ archives:
         strip_parent: true
       - src: desktop/icons/window.png
         strip_parent: true
-
-nfpms:
-  - id: sensei-cli
-    package_name: sensei-cli
-    ids: [sensei-linux]
-    formats: [deb, rpm]
-    file_name_template: "sensei-cli_{{ .Version }}_linux_{{ .Arch }}"
-    maintainer: Karim Shehadeh <kshehadeh@users.noreply.github.com>
-    description: Sensei command line, terminal UI and local server
-    conflicts: [sensei-bundle]
-    dependencies: [ca-certificates]
-  - id: sensei
-    package_name: sensei
-    ids: [desktop-linux]
-    formats: [deb, rpm]
-    file_name_template: "sensei_{{ .Version }}_linux_{{ .Arch }}"
-    maintainer: Karim Shehadeh <kshehadeh@users.noreply.github.com>
-    description: Sensei desktop companion
-    conflicts: [sensei-bundle]
-    # scripts/release-config.sh pins the CLI dependency for tagged releases.
-    overrides:
-      deb:
-        dependencies: ["sensei-cli", pulseaudio-utils, libx11-6, libxkbcommon0, libgl1]
-      rpm:
-        dependencies: ["sensei-cli", pulseaudio-utils, libX11, libxkbcommon, libglvnd-glx]
-    contents: &desktop_files
-      - src: packaging/linux/com.iwonderdesigns.sensei.desktop
-        dst: /usr/share/applications/com.iwonderdesigns.sensei.desktop
-      - src: desktop/icons/window.png
-        dst: /usr/share/icons/hicolor/128x128/apps/com.iwonderdesigns.sensei.png
-  - id: sensei-bundle
-    package_name: sensei-bundle
-    ids: [sensei-linux, desktop-linux]
-    formats: [deb, rpm]
-    file_name_template: "sensei-bundle_{{ .Version }}_linux_{{ .Arch }}"
-    maintainer: Karim Shehadeh <kshehadeh@users.noreply.github.com>
-    description: Sensei CLI and desktop companion
-    conflicts: [sensei, sensei-cli]
-    overrides:
-      deb:
-        dependencies: [ca-certificates, pulseaudio-utils, libx11-6, libxkbcommon0, libgl1]
-      rpm:
-        dependencies: [ca-certificates, pulseaudio-utils, libX11, libxkbcommon, libglvnd-glx]
-    contents: *desktop_files
 
 checksum:
   name_template: checksums.txt

@@ -1,8 +1,8 @@
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use crate::{audio::Packet, cli::Source};
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use anyhow::Result;
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
@@ -27,10 +27,6 @@ pub fn fail(failure: &Failure, message: impl Into<String>) {
     }
 }
 
-#[cfg(windows)]
-mod windows;
-#[cfg(windows)]
-pub use windows::{Capture, devices};
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -45,7 +41,7 @@ pub fn clock() -> f64 {
         .as_secs_f64()
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn devices() -> Result<Vec<Device>> {
     anyhow::bail!("Audio capture is unavailable on this platform")
 }
@@ -55,10 +51,10 @@ pub fn move_to_trash(_: &std::path::Path) -> anyhow::Result<()> {
     anyhow::bail!("Moving recordings to the Trash is only supported on macOS")
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub struct Capture;
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Capture {
     pub fn input_name(&self) -> Option<&str> {
         None
@@ -74,7 +70,7 @@ impl Capture {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Drop for Capture {
     fn drop(&mut self) {
         let _ = self.stop();
@@ -95,5 +91,5 @@ pub fn available() -> bool {
         })
     }
     #[cfg(not(target_os = "linux"))]
-    cfg!(any(windows, target_os = "macos"))
+    cfg!(target_os = "macos")
 }

@@ -328,13 +328,9 @@ fn encrypt_legacy(path: &Path, key: &str) -> Result<()> {
         .open(destination)?
         .sync_all()?;
 
-    // Windows cannot replace a database file while SQLite still has it open.
-    #[cfg(windows)]
-    drop(source);
     encrypted
         .persist(path)
         .context("Cannot replace the plaintext catalog")?;
-    #[cfg(not(windows))]
     drop(source);
     #[cfg(unix)]
     File::open(parent)?.sync_all()?;

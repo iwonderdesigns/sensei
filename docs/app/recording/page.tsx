@@ -28,7 +28,7 @@ export default function RecordingPage() {
         Open the workspace with <code>sensei</code>. The Recording tab is selected first.
       </p>
       <p>
-        Recording supports macOS 15 or newer. Windows and Linux recording is experimental. See{" "}
+        Recording supports macOS 15 or newer. Linux recording is experimental. See{" "}
         <a href="#permissions">platform requirements</a>.
       </p>
       <Shot
@@ -68,7 +68,7 @@ export default function RecordingPage() {
         readable without it.
       </p>
       <p>
-        On Windows and Linux, install a recent{" "}
+        On Linux, install a recent{" "}
         <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> build with{" "}
         <code>whisper-cli</code> on your PATH. Download a GGML model and set{" "}
         <code>SENSEI_WHISPER_MODEL</code> to its full path before starting Sensei. Sensei does not
@@ -77,8 +77,6 @@ export default function RecordingPage() {
       <Term
         lines={[
           'export SENSEI_WHISPER_MODEL="$HOME/models/ggml-base.bin"',
-          { c: "PowerShell" },
-          '$env:SENSEI_WHISPER_MODEL = "$HOME\\models\\ggml-base.bin"',
         ]}
       />
       <Shot
@@ -137,7 +135,7 @@ export default function RecordingPage() {
       <p>
         The catalog is <code>~/.config/sensei/sensei.db</code>. SQLCipher encrypts it, including paths,
         metadata, and transcripts. The audio files themselves are not encrypted. The key is stored in the
-        macOS Keychain, Windows Credential Manager, or Linux Secret Service. On a headless Linux machine
+        macOS Keychain or Linux Secret Service. On a headless Linux machine
         without Secret Service, set <code>SENSEI_CATALOG_KEY</code> to 64 hex characters before the first
         open, and use the same key every time.
       </p>
@@ -184,16 +182,11 @@ export default function RecordingPage() {
         recording. Protected or DRM playback may not be capturable. Use headphones with both sources so the
         microphone does not also pick up the speakers.
       </p>
-      <h3>Windows (experimental)</h3>
-      <p>
-        Sensei records the default playback device with WASAPI loopback. To record your voice, allow
-        microphone access for desktop apps in Windows privacy settings. Surround devices are recorded from
-        the front left and right channels only.
-      </p>
       <h3>Linux (experimental)</h3>
       <p>
         Recording needs a running PulseAudio or PipeWire-Pulse session, with <code>pactl</code> and{" "}
-        <code>parec</code> on your PATH. On Debian or Ubuntu, install <code>pulseaudio-utils</code>. System
+        <code>parec</code> on your PATH. Install <code>libpulse</code> on Arch/Omarchy, or{" "}
+        <code>pulseaudio-utils</code> on Debian, Ubuntu and Fedora. System
         audio is captured from the default output&apos;s monitor. Timing is estimated from the audio
         stream, so device latency can affect sync between the two sources.
       </p>

@@ -69,7 +69,7 @@ jobs:
             --jq '.artifacts[] | select(.expired == false) | .name')
           missing='[]'
           found=false
-          for platform in Linux:ubuntu-latest Windows:windows-latest macOS:macos-latest; do
+          for platform in Linux:ubuntu-latest macOS:macos-latest; do
             if grep -Fxq "$name-${platform%:*}" <<< "$available"; then
               found=true
             else
@@ -162,8 +162,7 @@ jobs:
         run: bash scripts/package-desktop.sh "$GITHUB_REF_NAME"
       - name: Publish signed and notarized release
         run: |
-          bash scripts/release-config.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release.yml"
-          goreleaser release --config "$RUNNER_TEMP/release.yml" --clean --timeout=75m
+          goreleaser release --clean --timeout=75m
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
           MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}

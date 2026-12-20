@@ -95,7 +95,7 @@ impl Manage {
                         if ui.button("Cancel").clicked() {
                             done = Some(false);
                         }
-                        if ui.add(style::primary("", "Save")).clicked() {
+                        if ui.add(style::primary(ui, "", "Save")).clicked() {
                             done = Some(true);
                         }
                         let field = ui.add(
@@ -156,7 +156,7 @@ impl Manage {
             style::callout(ui, Tone::Danger, prompt, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(!busy, style::danger(icon::TRASH, "Delete"))
+                        .add_enabled(!busy, style::danger(ui, icon::TRASH, "Delete"))
                         .clicked()
                     {
                         action = Some(Action::Delete);
@@ -203,8 +203,10 @@ mod tests {
 
     #[test]
     fn context_menu_asks_to_confirm_a_delete() {
-        let mut manage = Manage::default();
-        manage.renaming = Some((json!(1), "Old".into()));
+        let mut manage = Manage {
+            renaming: Some((json!(1), "Old".into())),
+            ..Default::default()
+        };
         manage.confirm_delete(&json!(2));
         assert_eq!(manage.renaming, None);
         assert_eq!(manage.deleting, Some(json!(2)));

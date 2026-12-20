@@ -64,11 +64,6 @@ flate2 = "1"
 libc = "0.2"
 tar = { version = "0.4", default-features = false }
 
-[target.'cfg(windows)'.dependencies]
-cpal = "0.18.2"
-windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_System_Pipes"] }
-keyring = { version = "3.6", features = ["windows-native"] }
-
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["async-secret-service", "async-io", "crypto-rust"] }
 

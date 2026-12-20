@@ -53,7 +53,6 @@ impl Drop for TerminalGuard {
 
 fn restore_terminal() {
     let _ = disable_raw_mode();
-    // Separate from the rest because legacy Windows consoles reject it.
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     let _ = execute!(io::stdout(), DisableMouseCapture);
     let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
@@ -238,8 +237,7 @@ fn run_on(
     let _guard = TerminalGuard;
     enable_raw_mode()?;
     execute!(io::stdout(), EnterAlternateScreen)?;
-    // Without this, every line break in a paste would act as Enter. Legacy
-    // Windows consoles do not support it.
+    // Without this, every line break in a paste would act as Enter.
     let _ = execute!(io::stdout(), EnableBracketedPaste);
     let _ = execute!(io::stdout(), EnableMouseCapture);
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
@@ -264,6 +262,7 @@ fn draw(frame: &mut Frame, workspace: &mut Workspace) {
     workspace.tabs.clear();
     workspace.body = Rect::ZERO;
     let area = frame.area();
+    frame.render_widget(Block::new().style(theme().base()), area);
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         draw_too_small(frame, area);
         return;

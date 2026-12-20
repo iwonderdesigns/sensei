@@ -52,8 +52,6 @@ pub(crate) fn definition(connection: &config::Connection) -> Result<&'static pro
 pub fn open_link(link: &str, control: &Control) -> Result<()> {
     let (program, args): (_, &[&str]) = if cfg!(target_os = "macos") {
         ("open", &[])
-    } else if cfg!(windows) {
-        ("rundll32", &["url.dll,FileProtocolHandler"])
     } else {
         ("xdg-open", &[])
     };

@@ -2,6 +2,9 @@
 
 Proposed implementation plan · macOS first
 
+Historical plan. The [macOS and Omarchy platform strategy](omarchy-platform.md)
+supersedes the Windows and Linux support commitments below.
+
 Deliver an optional menu bar app for capturing a note, saving an explicit memory, and starting or stopping audio recording without leaving the current app. Keep the existing terminal install usable on its own. Windows and Linux should share the UI and client, with platform-specific integration and independent capability checks.
 
 ## 1. Prove the macOS integration

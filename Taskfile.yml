@@ -74,16 +74,6 @@ tasks:
       - cargo build --locked --manifest-path desktop/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}"
       - '"${CARGO_TARGET_DIR:-target}/debug/sensei" companion'
 
-  desktop:dev:windows:
-    desc: Build and launch the debug Windows companion (experimental)
-    platforms: [windows]
-    env:
-      SENSEI_VERSION: '{{.VERSION}}'
-    cmds:
-      - cargo build --locked --bin sensei
-      - cargo build --locked --manifest-path desktop/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}"
-      - '"${CARGO_TARGET_DIR:-target}/debug/sensei.exe" companion'
-
   desktop:dev:mac:
     desc: Build and launch the debug macOS companion
     platforms: [darwin]

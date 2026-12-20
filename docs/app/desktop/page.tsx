@@ -6,9 +6,15 @@ export default function Desktop() {
   return (
     <Shell current="desktop" title="Desktop companion">
       <p>
-        The desktop companion runs in your menu bar or system tray so you can browse recordings,
+        The desktop companion runs with an optional menu bar or system tray icon so you can browse recordings,
         notes, and memories, transcribe and summarize audio, capture quick notes and memories, and
         control recordings without opening a terminal.
+      </p>
+      <p>
+        On Omarchy, the companion and terminal workspace follow the active theme automatically.
+        The companion uses the system monospace font, shell&apos;s font size and control borders. Theme changes preserve
+        drafts and selection. Missing or invalid theme files fall back to default styling;
+        macOS keeps its existing appearance.
       </p>
       <Shot
         src="/desktop/recordings.png"
@@ -31,7 +37,7 @@ export default function Desktop() {
           Select a recording to read its <strong>Transcript</strong>, Markdown{" "}
           <strong>Summary</strong>, and <strong>Details</strong> underline tabs. Use the icon buttons
           at the right of the tab row to copy or regenerate (after confirming <strong>Replace</strong>).
-          Empty tabs offer <strong>Transcribe</strong> (Apple Speech on macOS, Whisper on Windows and
+          Empty tabs offer <strong>Transcribe</strong> (Apple Speech on macOS, Whisper on
           Linux) and <strong>Summarize</strong> (using the agent configured in the terminal workspace
           under <strong>Settings → Agents → Summarize transcripts</strong>, saving locally and adding
           a note to your default Notes connection). Both continue running while you browse other
@@ -128,7 +134,8 @@ export default function Desktop() {
       <h2 id="shortcuts">Keyboard shortcuts</h2>
       <p>
         Registered global shortcuts appear right-aligned in the tray menu as native accelerators. On
-        Linux, global shortcuts require X11; on Wayland, use the tray menu.
+        Linux, native global shortcuts require X11 and the tray; on Wayland or without
+        a tray, bind the CLI actions in your desktop.
       </p>
       <Keys rows={[
         ["⌘⌥N / Ctrl+Alt+N", "Open Add Note"],
@@ -145,6 +152,25 @@ export default function Desktop() {
       </p>
 
       <h2 id="manage">Start, stop and restart</h2>
+      <p>
+        Open the window or a quick editor without a tray. These commands start one companion
+        on demand and wait for its event loop to accept the action. Each catalog has a private
+        Unix socket, including when you set <code>SENSEI_CATALOG</code>.
+      </p>
+      <Term lines={[
+        "sensei companion toggle",
+        "sensei companion note",
+        "sensei companion memory",
+        "sensei companion record",
+      ]} />
+      <p>
+        Notes and memories keep existing drafts. Recording checks fresh server state before
+        starting or stopping, using the observed session ID. An overlapping recording command
+        returns busy instead of queuing another toggle. Acceptance does not confirm capture or a
+        save. Check recording status for the result. Unconfirmed actions are never automatically
+        retried; check Sensei before invoking them again. Restart an older running companion
+        explicitly to enable the commands.
+      </p>
       <p>
         Manage the running companion from the CLI on any platform. <code>sensei companion</code> on
         its own is the same as <code>start</code>. After an update, the companion notices its replaced
@@ -175,19 +201,39 @@ export default function Desktop() {
         Follow the <a href="/#install-linux">Linux installation guide</a> to install the bundle.
         Open Sensei from the application menu or launch the tray companion from a terminal.
       </p>
+      <p>
+        The Arch recipe declares the companion&apos;s runtime dependencies. With a portable
+        tarball, install X11, xkbcommon and OpenGL libraries separately: <code>libx11</code>,{" "}
+        <code>libxkbcommon</code> and <code>libglvnd</code> on Arch/Omarchy;{" "}
+        <code>libx11-6</code>, <code>libxkbcommon0</code> and <code>libgl1</code> on Debian/Ubuntu;
+        or <code>libX11</code>, <code>libxkbcommon</code> and <code>libglvnd-glx</code> on Fedora.
+        A CLI-only headless install does not need the companion or a tray host.
+      </p>
       <Term lines={["sensei companion"]} />
       <p>
-        The window stays closed until you choose <strong>Show Companion</strong>,{" "}
-        <strong>Add Note</strong>, or <strong>Add Memory</strong> from the tray menu. If the icon is
-        missing, check that your desktop supports StatusNotifierItem tray icons. On Sway or Hyprland
-        with Waybar, add <code>&quot;tray&quot;</code> to your existing <code>modules-right</code>{" "}
-        list and reload Waybar. Right-click the icon to open the menu.
+        The window starts closed. Use <code>sensei companion toggle</code>,{" "}
+        <code>note</code>, or <code>memory</code> to open it. A tray is optional. On Linux,
+        the icon is enabled when <code>busctl</code> detects a StatusNotifierItem host in the same
+        D-Bus user session. If detection fails, CLI actions still work. To disable the icon,
+        quit and launch with <code>SENSEI_COMPANION_TRAY=0 sensei companion</code>.
+      </p>
+      <h3 id="hyprland-bindings">Opt-in Hyprland bindings</h3>
+      <p>
+        Copy the <a href={`${REPO}/blob/main/packaging/linux/hyprland-bindings.lua`}>Lua example</a>{" "}
+        into your user bindings file on Lua-based Omarchy. Older Hyprland configurations can use
+        the <a href={`${REPO}/blob/main/packaging/linux/hyprland-bindings.conf`}>.conf example</a>{" "}
+        instead. Both map Super+Ctrl+Alt+S/N/M/R to toggle, note, memory and recording.
+        Check for conflicts first and ensure <code>sensei</code> is on your graphical session&apos;s
+        PATH. After applying, run <code>hyprctl reload</code> and{" "}
+        <code>hyprctl configerrors</code>. Remove the lines to undo. Sensei never installs
+        bindings or changes your desktop configuration automatically.
       </p>
       <p>
         Recording requires a running PulseAudio or PipeWire-Pulse session and the{" "}
-        <code>pactl</code> and <code>parec</code> commands. The desktop packages include{" "}
-        <code>pulseaudio-utils</code> as a dependency. For a user-local installation on Ubuntu,
-        Debian, or Fedora, install it separately and restart the server and companion.
+        <code>pactl</code> and <code>parec</code> commands. The Arch package depends on{" "}
+        <code>libpulse</code>. Tarball users install audio tools separately:{" "}
+        <code>libpulse</code> on Arch/Omarchy, or <code>pulseaudio-utils</code> on Debian,
+        Ubuntu and Fedora. Restart the server and companion after installing them.
       </p>
       <p>
         On Wayland desktops with layer-shell support, including Hyprland and Sway, the companion
@@ -199,18 +245,11 @@ export default function Desktop() {
         <code>SENSEI_COMPANION_WINDOW=1 sensei companion</code>.
       </p>
 
-      <h2 id="windows">Install on Windows (experimental)</h2>
+      <h2 id="windows">Windows support discontinued</h2>
       <p>
-        Download the <code>windows_amd64</code> <code>.zip</code> from the{" "}
-        <a href={`${REPO}/releases/latest`}>latest release</a>. Extract both executables into the same
-        folder, then start the companion from PowerShell in that folder.
-      </p>
-      <Term lines={[".\\sensei.exe companion"]} />
-      <p>
-        Windows opens the companion window at launch and captures the default playback device. See{" "}
-        <a href="/recording#permissions">recording requirements</a>. To update manually, stop the
-        companion (<code>.\sensei.exe companion stop</code> or quit from the tray menu) and replace
-        both files from the new archive.
+        There is no final Windows build. Existing{" "}
+        <a href={`${REPO}/releases`}>release downloads</a> remain available, but receive no further
+        updates. Older Windows updaters may fail to find a newer download.
       </p>
 
       <h2>Build from source on macOS</h2>

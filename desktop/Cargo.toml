@@ -10,14 +10,20 @@ eframe = { version = "0.33.3", default-features = false, features = ["default_fo
 egui_commonmark = { version = "0.22", default-features = false, features = ["pulldown_cmark"] }
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 dirs = "6"
+toml = "0.9"
 global-hotkey = "0.11"
 serde_json = "1"
+sha2 = "0.10"
+libc = "0.2"
 winit = "0.30"
 egui-phosphor = "0.11"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 
 [features]
 screenshots = ["dep:image"]
+
+[dev-dependencies]
+tempfile = "3"
 
 [[bin]]
 name = "sensei-desktop"
@@ -29,6 +35,7 @@ path = "src/bin/sensei-desktop-screenshots.rs"
 required-features = ["screenshots"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ab_glyph = "0.2"
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 smithay-client-toolkit = "0.20"
 wayland-client = { version = "0.31", features = ["system"] }

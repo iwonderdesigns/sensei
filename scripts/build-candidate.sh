@@ -16,10 +16,6 @@ case "$RUNNER_OS" in
     export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
     export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
     ;;
-  Windows)
-    targets=(x86_64-pc-windows-msvc)
-    export OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe
-    ;;
   *) exit 1 ;;
 esac
 rustup target add --toolchain stable "${targets[@]}"
@@ -29,11 +25,10 @@ for triple in "${targets[@]}"; do
 done
 rustup run stable cargo build "${args[@]}" --bin sensei
 binary=sensei
-if [[ $RUNNER_OS == Windows ]]; then binary=sensei.exe; fi
 [[ $("target/${targets[0]}/release/$binary" --version | tr -d '\r') == "sensei $1" ]]
 rustup run stable cargo build --manifest-path desktop/Cargo.toml "${args[@]}"
 
-# Stage only executables, retaining the target directory even for Windows.
+# Stage only executables.
 for triple in "${targets[@]}"; do
   dest="target/candidate/$triple/release"
   mkdir -p "$dest"

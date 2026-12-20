@@ -126,6 +126,7 @@ pub fn toast(frame: &mut Frame, area: Rect, notice: &Notice) {
             .wrap(Wrap { trim: false })
             .block(
                 Block::bordered()
+                    .style(theme().base())
                     .border_type(BorderType::Rounded)
                     .border_style(notice.tone.style())
                     .padding(Padding::horizontal(1)),
@@ -361,6 +362,7 @@ pub fn dialog(
     frame.render_widget(Clear, rect);
     let theme = theme();
     let block = Block::bordered()
+        .style(theme.base())
         .border_type(BorderType::Rounded)
         .border_style(tone.map_or(theme.accent(), Tone::style))
         .title(Span::styled(format!(" {title} "), theme.title()))

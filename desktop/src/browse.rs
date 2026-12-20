@@ -81,8 +81,9 @@ impl List {
             }
             if let Some(label) = add {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let button = style::primary(icon::PLUS, "")
-                        .min_size(egui::vec2(style::BUTTON_HEIGHT, style::BUTTON_HEIGHT));
+                    let size = style::control_height(ui);
+                    let button =
+                        style::primary(ui, icon::PLUS, "").min_size(egui::vec2(size, size));
                     if ui.add(button).on_hover_text(label).clicked() {
                         event = Some(ListEvent::Add);
                     }
@@ -111,7 +112,8 @@ impl List {
                         event = Some(ListEvent::Select(item["id"].clone()));
                     }
                     response.context_menu(|ui| {
-                        let delete = egui::Button::new(style::with_icon(icon::TRASH, "Delete…"));
+                        let delete =
+                            egui::Button::new(style::with_icon(ui, icon::TRASH, "Delete…"));
                         if ui.add_enabled(deletable(item), delete).clicked() {
                             event = Some(ListEvent::Delete {
                                 id: item["id"].clone(),
@@ -132,7 +134,7 @@ impl List {
 fn search(ui: &mut Ui, filter: &mut String) {
     ui.add(
         egui::TextEdit::singleline(filter)
-            .hint_text(style::with_icon(icon::MAGNIFYING_GLASS, "Search"))
+            .hint_text(style::with_icon(ui, icon::MAGNIFYING_GLASS, "Search"))
             .margin(egui::Margin::symmetric(9, 6))
             .desired_width(f32::INFINITY),
     );
@@ -222,8 +224,8 @@ pub fn row(
             ui.spacing_mut().item_spacing.y = 4.;
             // Fixed line heights: right-to-left layouts would grow to a button's height.
             let line = |height: f32| egui::vec2(ui.available_width(), height);
-            let title_line = line(style::BODY + 6.);
-            let meta_line = line(style::META + 6.);
+            let title_line = line(style::text_size(ui, style::BODY + 6.));
+            let meta_line = line(style::text_size(ui, style::META + 6.));
             let left = egui::Layout::left_to_right(egui::Align::Center);
             ui.allocate_ui_with_layout(title_line, left, |ui| {
                 if !trailing.is_empty() {
@@ -248,16 +250,23 @@ pub fn row(
                             match *badge {
                                 Badge::Icon(glyph, _) => {
                                     ui.label(
-                                        RichText::new(glyph).size(style::META + 1.).color(weak),
+                                        style::icon_text(glyph)
+                                            .size(style::text_size(ui, style::META + 1.))
+                                            .color(weak),
                                     );
                                 }
                                 Badge::Warn(glyph, _) => {
                                     ui.label(
-                                        RichText::new(glyph).size(style::META + 1.).color(warn),
+                                        style::icon_text(glyph)
+                                            .size(style::text_size(ui, style::META + 1.))
+                                            .color(warn),
                                     );
                                 }
                                 Badge::Busy(_) => {
-                                    ui.add(egui::Spinner::new().size(style::META));
+                                    ui.add(
+                                        egui::Spinner::new()
+                                            .size(style::text_size(ui, style::META)),
+                                    );
                                 }
                             }
                         }

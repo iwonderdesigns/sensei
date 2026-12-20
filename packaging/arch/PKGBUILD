@@ -1,0 +1,28 @@
+pkgname=sensei-bin
+pkgver=0.19.2
+pkgrel=1
+pkgdesc='Sensei CLI, terminal workspace, local server and desktop companion'
+arch=('x86_64' 'aarch64')
+url='https://github.com/iwonderdesigns/sensei'
+license=('LicenseRef-All-Rights-Reserved')
+depends=('ca-certificates' 'libpulse' 'libx11' 'libxkbcommon' 'libglvnd')
+optdepends=('gnome-keyring: Secret Service for the catalog key'
+            '1password-cli: secrets integration'
+            'fontconfig: follow the Omarchy system font')
+provides=('sensei' 'sensei-cli' 'sensei-desktop')
+conflicts=('sensei' 'sensei-cli' 'sensei-bundle' 'sensei-desktop')
+options=('!strip' '!debug')
+source_x86_64=("$url/releases/download/v$pkgver/sensei_${pkgver}_linux_amd64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/sensei_${pkgver}_linux_arm64.tar.gz")
+sha256sums_x86_64=('069a0474d4503883a9954c2c110e1b2fbf4faf98f25dd4ea7500b09dd482d9c5')
+sha256sums_aarch64=('4ebaca5da4eb8a0e3dd75168285d64e802b638f82f69f50ce94f4f9fddfdcbdf')
+
+package() {
+    install -Dm755 "$srcdir/sensei" "$pkgdir/usr/bin/sensei"
+    install -Dm755 "$srcdir/sensei-desktop" "$pkgdir/usr/bin/sensei-desktop"
+    install -Dm644 "$srcdir/com.iwonderdesigns.sensei.desktop" \
+        "$pkgdir/usr/share/applications/com.iwonderdesigns.sensei.desktop"
+    install -Dm644 "$srcdir/window.png" \
+        "$pkgdir/usr/share/icons/hicolor/128x128/apps/com.iwonderdesigns.sensei.png"
+    install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

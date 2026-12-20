@@ -105,8 +105,12 @@ pub fn show(
         } else {
             (icon::BRAIN, "New memory")
         };
-        let accent = style::accent_text(ui.visuals().dark_mode);
-        ui.label(egui::RichText::new(glyph).size(style::TITLE).color(accent));
+        let accent = style::accent_text(ui);
+        ui.label(
+            style::icon_text(glyph)
+                .size(style::text_size(ui, style::TITLE))
+                .color(accent),
+        );
         ui.label(style::title(title));
     });
     ui.add_enabled_ui(!draft.saving, |ui| {
@@ -119,7 +123,7 @@ pub fn show(
                     destination = d.selected.clone();
                 }
                 None => {
-                    ui.label(style::with_icon(icon::GLOBE_SIMPLE, "Scope"))
+                    ui.label(style::with_icon(ui, icon::GLOBE_SIMPLE, "Scope"))
                         .on_hover_text("Where agents use this memory");
                 }
             }
@@ -134,7 +138,7 @@ pub fn show(
                 egui::TextEdit::singleline(&mut draft.detail)
                     .id_salt(("detail", is_note))
                     .margin(egui::Margin::symmetric(9, 6))
-                    .min_size(egui::vec2(0., style::BUTTON_HEIGHT))
+                    .min_size(egui::vec2(0., style::control_height(ui)))
                     .hint_text(hint)
                     .desired_width(f32::INFINITY),
             );
@@ -156,7 +160,7 @@ pub fn show(
             .inner_margin(10);
         // Keep the footer next to the lower edge as the window resizes.
         let height = (ui.available_height()
-            - style::BUTTON_HEIGHT
+            - style::control_height(ui)
             - ui.spacing().item_spacing.y
             - frame.total_margin().sum().y)
             .max(36.);
@@ -171,7 +175,7 @@ pub fn show(
                             .id(id)
                             .frame(false)
                             .margin(0)
-                            .font(egui::FontId::proportional(15.))
+                            .font(egui::FontId::proportional(style::text_size(ui, 15.)))
                             .min_size(egui::vec2(0., height))
                             .desired_width(f32::INFINITY)
                             .desired_rows(1)
@@ -187,7 +191,10 @@ pub fn show(
                 });
         });
         ui.horizontal(|ui| {
-            if ui.button(style::with_icon(icon::X, "Discard")).clicked() {
+            if ui
+                .button(style::with_icon(ui, icon::X, "Discard"))
+                .clicked()
+            {
                 outcome = Some(Outcome::Discard);
                 return;
             }
@@ -202,7 +209,7 @@ pub fn show(
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = if draft.saving { "Saving…" } else { "Save" };
-                let save = ui.add_enabled(ready, style::primary(icon::CHECK, label));
+                let save = ui.add_enabled(ready, style::primary(ui, icon::CHECK, label));
                 if draft.saving {
                     ui.spinner();
                 } else {

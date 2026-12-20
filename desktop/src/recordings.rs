@@ -340,7 +340,7 @@ impl Recordings {
             style::callout(ui, Tone::Warning, prompt, |ui| {
                 ui.horizontal(|ui| {
                     if ui
-                        .add(style::primary(icon::ARROWS_CLOCKWISE, "Replace"))
+                        .add(style::primary(ui, icon::ARROWS_CLOCKWISE, "Replace"))
                         .clicked()
                     {
                         answer = Some(true);
@@ -490,7 +490,7 @@ fn empty(
                 "Send the transcript to the agent chosen in Settings → Agents, then add the summary to Notes",
             )
         };
-        ui.add(style::primary(glyph, label))
+        ui.add(style::primary(ui, glyph, label))
             .on_hover_text(hint)
             .clicked()
             .then_some(path)

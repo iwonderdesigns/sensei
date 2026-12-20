@@ -159,18 +159,7 @@ impl Search {
 
     /// Find a program by name on the PATH, or check one given by path.
     pub fn program(&self, name: &OsStr) -> Option<PathBuf> {
-        let extensions: &[&str] = if cfg!(windows) {
-            &["", ".exe", ".cmd", ".bat"]
-        } else {
-            &[""]
-        };
-        let find = |folder: &Path| {
-            extensions.iter().find_map(|extension| {
-                let mut file = name.to_os_string();
-                file.push(extension);
-                Some(folder.join(file)).filter(|path| is_program(path))
-            })
-        };
+        let find = |folder: &Path| Some(folder.join(name)).filter(|path| is_program(path));
         if Path::new(name).components().count() > 1 {
             return find(Path::new(""));
         }

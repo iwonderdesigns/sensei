@@ -6,6 +6,31 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, accelerator::Accelerator},
 };
 
+pub(super) fn optional(tx: Sender) -> Option<Tray> {
+    if std::env::var_os("SENSEI_COMPANION_TRAY").is_some_and(|v| v == "0") {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let host = std::process::Command::new("busctl")
+            .args([
+                "--user",
+                "--timeout=1s",
+                "get-property",
+                "org.kde.StatusNotifierWatcher",
+                "/StatusNotifierWatcher",
+                "org.kde.StatusNotifierWatcher",
+                "IsStatusNotifierHostRegistered",
+            ])
+            .output()
+            .is_ok_and(|p| p.status.success() && p.stdout.trim_ascii() == b"b true");
+        if !host {
+            return None;
+        }
+    }
+    Tray::new(tx).ok()
+}
+
 pub struct Tray {
     icon: TrayIcon,
     /// Shows or hides the window; its label says which.

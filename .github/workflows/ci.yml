@@ -22,12 +22,11 @@ jobs:
   check:
     name: Rust checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # A cold Windows run builds native dependencies for lint and tests.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [blacksmith-4vcpu-ubuntu-2604, blacksmith-6vcpu-macos-26, blacksmith-4vcpu-windows-2025]
+        os: [blacksmith-4vcpu-ubuntu-2604, blacksmith-6vcpu-macos-26]
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,12 +43,6 @@ jobs:
       - name: Install CMake on macOS
         if: runner.os == 'macOS'
         run: brew install cmake
-      # Git Bash's own Perl lacks modules that building OpenSSL needs.
-      - name: Use the full Perl on Windows
-        if: runner.os == 'Windows'
-        run: |
-          test -x C:/Strawberry/perl/bin/perl.exe
-          echo 'OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe' >> "$GITHUB_ENV"
       - name: Verify full Xcode is selected
         if: runner.os == 'macOS'
         run: xcodebuild -version
@@ -85,10 +78,10 @@ jobs:
       - name: Validate release configuration
         if: runner.os == 'Linux'
         run: |
-          task release:check
-          bash scripts/release-config.sh v1.2.3 > "$RUNNER_TEMP/release.yml"
-          goreleaser check --config "$RUNNER_TEMP/release.yml"
+          goreleaser check
           sh scripts/test-linux-install.sh
+          bash scripts/test-arch-package.sh
+          bash scripts/test-release-binary.sh
 
       # Additional architectures are release-only.
       - name: Look for a release tag on the checked commit
@@ -133,7 +126,7 @@ jobs:
             triple=${dir#target/}
             triple=${triple%/release}
             cargo clean --locked --release --package sensei --target "$triple"
-            if [[ -f $dir/sensei-desktop || -f $dir/sensei-desktop.exe ]]; then
+            if [[ -f $dir/sensei-desktop ]]; then
               cargo clean --manifest-path desktop/Cargo.toml --target-dir target --locked --release --package sensei-desktop --target "$triple"
             fi
           done

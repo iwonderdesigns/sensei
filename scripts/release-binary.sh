@@ -5,7 +5,6 @@ set -euo pipefail
 target=${2#--target=}
 case "$target" in
   aarch64-apple-darwin|aarch64-unknown-linux-gnu|x86_64-unknown-linux-gnu) binary=sensei ;;
-  x86_64-pc-windows-gnu) binary=sensei.exe ;;
   *) echo "Unexpected target: $target" >&2; exit 1 ;;
 esac
 
@@ -21,9 +20,7 @@ if [[ $SENSEI_VERSION != "$GITHUB_REF_NAME" ]]; then
   exit 1
 fi
 path="$target/release/$binary"
-# Local snapshots cross-compile with MinGW. Release CI uses native MSVC.
-source_path=${path/x86_64-pc-windows-gnu/x86_64-pc-windows-msvc}
 mkdir -p "target/$target/release"
-if [[ ! "$SENSEI_PREBUILT_DIR/$source_path" -ef "target/$path" ]]; then
-  install -m 755 "$SENSEI_PREBUILT_DIR/$source_path" "target/$path"
+if [[ ! "$SENSEI_PREBUILT_DIR/$path" -ef "target/$path" ]]; then
+  install -m 755 "$SENSEI_PREBUILT_DIR/$path" "target/$path"
 fi

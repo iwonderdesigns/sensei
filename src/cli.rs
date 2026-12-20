@@ -24,6 +24,14 @@ pub struct Cli {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
 pub enum CompanionCommand {
+    /// Show or hide the companion, starting it if necessary
+    Toggle,
+    /// Open the quick note editor, keeping any draft
+    Note,
+    /// Open the quick memory editor, keeping any draft
+    Memory,
+    /// Reconcile server state, then start or stop recording
+    Record,
     /// Launch the companion unless it is already running (the default)
     Start,
     /// Quit the running companion
@@ -44,7 +52,7 @@ pub enum CompanionCommand {
 pub enum Command {
     /// Open the full-screen Sensei workspace
     Tui,
-    /// Manage the optional desktop companion in the menu bar or system tray
+    /// Control the desktop companion, with or without a system tray
     Companion {
         #[command(subcommand)]
         command: Option<CompanionCommand>,
@@ -241,6 +249,10 @@ mod tests {
             ("restart", CompanionCommand::Restart),
             ("status", CompanionCommand::Status),
             ("install", CompanionCommand::Install),
+            ("toggle", CompanionCommand::Toggle),
+            ("note", CompanionCommand::Note),
+            ("memory", CompanionCommand::Memory),
+            ("record", CompanionCommand::Record),
         ] {
             assert!(matches!(
                 Cli::try_parse_from(["sensei", "companion", arg])

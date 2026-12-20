@@ -8,7 +8,7 @@ Sensei is a Rust CLI and full-screen terminal workspace with an optional [deskto
 
 - **[Recording](#recording)** captures system playback, microphone input, or
   both into one WAV file. Transcription runs locally with Apple Speech on macOS
-  or an optional Whisper installation on Windows and Linux.
+  or an optional Whisper installation on Linux.
 - **[Secrets](#secrets)** keeps files, folders, and text in 1Password, so your other
   computers can use them.
 - **[Notes](#notes)** keeps markdown notes in Notion and only shows notes in the
@@ -16,8 +16,17 @@ Sensei is a Rust CLI and full-screen terminal workspace with an optional [deskto
 - **[Agent memory](#agent-memory)** gives MCP clients a local, encrypted store
   for preferences and project decisions, with semantic search.
 
-Recording on Windows and Linux is experimental. Secrets and notes work on macOS and Linux, and are
-built but less tested on Windows.
+Sensei targets macOS on Apple Silicon and Linux, with Omarchy as the primary Linux desktop.
+Other Linux desktops are best effort; headless Linux retains the CLI, TUI and server.
+Linux recording remains experimental. The companion and TUI follow the active Omarchy
+theme automatically. The companion supports tray-free CLI actions and opt-in
+[Hyprland bindings](desktop/README.md#opt-in-hyprland-bindings). The shell widget remains planned in
+[the platform roadmap](plans/omarchy-platform.md).
+
+Windows support is discontinued, with no final Windows build. Existing
+[release downloads](https://github.com/iwonderdesigns/sensei/releases) remain available,
+but receive no further updates. Older Windows updaters may report a missing download
+when a newer release has no Windows archive.
 
 ## Install on macOS
 
@@ -50,43 +59,82 @@ Homebrew users can upgrade the cask as usual. v0.12.0 was the last Intel Mac rel
 
 ## Install on Linux
 
-For x86-64 and ARM64 Linux with glibc, download the **sensei-bundle** DEB
-(Debian/Ubuntu) or RPM (Fedora) from [Releases](https://github.com/iwonderdesigns/sensei/releases)
-and open it in your software installer. Or run the installer from a terminal.
+For x86-64 and ARM64 Linux with glibc, the installer downloads the portable
+[release tarball](https://github.com/iwonderdesigns/sensei/releases), verifies its
+SHA-256 checksum and installs the CLI and companion for your user. It does not
+use sudo or install system dependencies.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh | sh
 ```
 
-The script verifies the release SHA-256 checksum and uses APT or DNF with
-sudo when available. Other systems get a user-local installation. Open
-**Sensei** from your application menu or run `sensei companion`. The companion
-needs a StatusNotifierItem tray host. Global shortcuts require X11.
+Run `sensei companion toggle` to show or hide the companion, `sensei companion note`
+or `memory` for quick capture, and `sensei companion record` to start or stop recording.
+These commands start it on demand without a tray host. `sensei companion` starts it
+with the window closed. A StatusNotifierItem tray and its X11 shortcuts are optional;
+Wayland users can opt into desktop bindings.
 
 To choose a different installation, download the script and pass options.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh
-sh install.sh --cli-only         # CLI, terminal UI and server
-sh install.sh --user             # CLI and companion without sudo
-sh install.sh --user --cli-only  # CLI only without sudo
+sh install.sh --cli-only  # CLI, terminal UI and server, without the companion
+sh install.sh --user      # compatibility alias for the default user-local install
 ```
 
-User installs place binaries in `~/.local/lib/sensei` and links in
-`~/.local/bin`. Add that directory to PATH. For recording, install
-`pulseaudio-utils` separately with user-local or CLI-only installs.
+Installs place binaries in `~/.local/lib/sensei` and links in
+`~/.local/bin`. Add that directory to PATH. Install recording tools separately:
+`libpulse` on Arch/Omarchy, or `pulseaudio-utils` on Debian, Ubuntu and Fedora.
+The companion also needs X11, xkbcommon and OpenGL runtime libraries
+(`libx11`, `libxkbcommon`, `libglvnd` on Arch). Headless CLI use does not
+require the companion or a tray host.
 
 - **Upgrade** by running the installer again with the same options.
-  User installs also support `sensei update`.
-- **Uninstall** with `sh install.sh --uninstall` plus the same installation
-  options. This leaves the catalog, notes and recordings intact.
-- **Split packages** are an alternative to the bundle. Install the matching
-  `sensei-cli` and `sensei` files together with APT or DNF. Remove the bundle
-  before switching to split packages or CLI only.
+  Tarball installs also support `sensei update`, which updates the companion if present.
+- **Uninstall** with `sh install.sh --uninstall`. This removes only the
+  user installation, leaving catalog, notes, recordings and key access intact.
+  Uninstall the bundle before switching to CLI only.
+- **Arch/Omarchy:** build the checked-in
+  [`sensei-bin` PKGBUILD](packaging/arch/PKGBUILD) with `makepkg -si`.
+  It installs both executables and the launcher under `/usr`, with dependencies
+  managed by pacman. See [Arch packaging](packaging/arch/README.md) for updates.
+  This recipe is not published to the AUR.
 
-## Windows and manual Linux installs
+### Linux package migration
 
-On Windows and Linux, [release archives](https://github.com/iwonderdesigns/sensei/releases)
+New releases no longer produce DEB or RPM packages. Old release downloads remain
+available, but rerunning the installer will not upgrade or remove those packages.
+It refuses to install alongside an existing Sensei package or overwrite
+package-managed destination files.
+
+1. Finish any recording and save companion drafts. Stop the companion and server:
+   `sensei companion stop` and `sensei server stop`.
+2. Check which packages you installed with `dpkg-query -W sensei-bundle sensei sensei-cli`
+   or `rpm -q sensei-bundle sensei sensei-cli`. Remove **only installed Sensei
+   packages** with `sudo apt remove <package names>` or `sudo dnf remove <package names>`.
+   For example, remove `sensei-bundle`, or both `sensei` and `sensei-cli` for a split install.
+   Do not purge, delete your data directories or remove your Secret Service/keyring.
+3. Run the tarball installer as your normal user, or build the Arch recipe on Arch.
+   Do not copy files over `/usr/bin/sensei` or `/usr/bin/sensei-desktop`.
+4. Run `hash -r`, then `type -a sensei sensei-desktop` to check for duplicate
+   executables (including old Cargo or manual installs). Keep the intended
+   installation first on PATH. Check `sensei --version`, then start the server
+   and companion again when needed.
+
+Keep `~/.config/sensei/` (including `sensei.db` and `config.toml`), your configured
+recordings directory, and the existing catalog key in Secret Service or
+`SENSEI_CATALOG_KEY`. No catalog conversion or new key is needed. Removing the
+program is not a data migration. Back up the encrypted catalog and its key before
+changing installations.
+
+To move from a user tarball install to pacman, stop Sensei, run
+`sh install.sh --uninstall` first, then install the Arch package. This also removes
+the user launcher so it cannot shadow the packaged launcher. Remove any manually
+created stale launcher yourself after checking its `Exec` path.
+
+## Manual Linux installs
+
+On Linux, [release archives](https://github.com/iwonderdesigns/sensei/releases)
 newer than v0.12.0 include the experimental desktop companion. Extract both
 executables into the same directory and run `sensei companion` from your PATH.
 To update the companion, quit it and replace both files from the new archive.
@@ -96,9 +144,6 @@ To update the companion, quit it and replace both files from the new archive.
 To record:
 
 - **macOS 15+** on Apple Silicon needs an active display and system capture permission.
-- **Windows** uses WASAPI loopback for the default playback device. Allow
-  microphone access for desktop apps to record your voice. Only the front
-  left and right channels are recorded from surround devices.
 - **Linux** needs a running PulseAudio or PipeWire-Pulse session with
   `pactl` and `parec` on PATH (on Debian or Ubuntu, install
   `pulseaudio-utils`). System capture uses the default sink’s monitor.
@@ -156,8 +201,7 @@ to compare versions without installing anything.
   the Homebrew that owns the executable, then verifies the installed version.
   The cask must be available in the tap.
 - For Cargo installs, Sensei rebuilds the published Git tag with Cargo in the
-  same install root. This requires the Rust build tools listed above. On
-  Windows, Cargo starts after Sensei exits so it can replace the executable.
+  same install root. This requires the Rust build tools listed above.
 - For standalone binaries, Sensei downloads the release archive for its
   platform, verifies its SHA-256 digest, and replaces the executable in place.
   The installation folder must be writable. Linux also updates the companion
@@ -259,7 +303,7 @@ against the catalog when offline. Recording, notes and secrets commands
 continue to run locally.
 
 The internal `/v1` API uses HTTP over a private Unix socket on macOS and
-Linux, or a local named pipe on Windows. No TCP port is opened. The API
+Linux. No TCP port is opened. The API
 includes server status and shutdown, memory CRUD and search, knowledge
 search, and index status, configuration and sync.
 
@@ -365,7 +409,10 @@ Feedback depends on severity:
 - If the catalog cannot be opened, the Recording tab shows the reason instead of
   closing Sensei; fix the problem and press `r` to try again.
 
-Colors follow your terminal palette and are never the only signal: every state
+On Omarchy, colors reload from `~/.local/state/omarchy/current/theme/colors.toml`
+and `shell.toml` while the workspace is open, without resetting drafts or selection.
+Elsewhere, colors follow your terminal palette. The terminal still owns font choice.
+Colors are never the only signal: every state
 also has a symbol or label. Set `NO_COLOR=1` (or use `TERM=dumb`) for a
 monochrome theme that uses bold, dim, and reverse video instead.
 
@@ -418,7 +465,7 @@ capture starts or a pending stop can finish.
 
 ### Transcription
 
-On Windows and Linux, install a recent [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+On Linux, install a recent [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 build with `whisper-cli` on PATH. Download a compatible GGML model and set
 `SENSEI_WHISPER_MODEL` to its full path before starting Sensei. For example,
 
@@ -426,7 +473,6 @@ build with `whisper-cli` on PATH. Download a compatible GGML model and set
 export SENSEI_WHISPER_MODEL="$HOME/models/ggml-base.bin"
 ```
 
-In PowerShell, use `$env:SENSEI_WHISPER_MODEL = "$HOME\models\ggml-base.bin"`.
 The CLI writes timestamped JSON to a temporary directory that Sensei removes
 after import. No model is downloaded automatically.
 
@@ -499,7 +545,7 @@ Sensei keeps its catalog at **`~/.config/sensei/sensei.db`**. Bundled SQLCipher
 encrypts the database at rest, including paths, metadata, and transcripts. Audio
 files are stored separately and are not encrypted by Sensei.
 
-The catalog key is stored in macOS Keychain, Windows Credential Manager, or
+The catalog key is stored in macOS Keychain or
 Linux Secret Service. On headless Linux without Secret Service, set
 `SENSEI_CATALOG_KEY` to a securely generated 32-byte key encoded as 64 hex
 characters before the first catalog open, and supply the same key on each run.
@@ -603,7 +649,7 @@ sensei record --output session.wav --overwrite
   Single-source recordings use full gain. Mono microphones are duplicated into
   stereo; hardware sample rates are converted to 48 kHz with a streaming sinc
   resampler.
-- macOS and Windows use native capture timestamps. Linux estimates timing
+- macOS uses native capture timestamps. Linux estimates timing
   from PCM frame counts and arrival times, so device latency can affect sync.
   A short look-ahead buffer lets the two sources arrive at different times.
 - Device disconnection, stream errors, and processing overload stop recording
@@ -693,7 +739,7 @@ first, because stopping it may or may not undo it.
 
 Movement keys match the Recording tab. The list and details show metadata only;
 contents are read when you pull an item and forgotten when you close it. Copied
-text stays on the clipboard, but macOS and Windows clipboard history tools are
+text stays on the clipboard, but macOS clipboard history tools are
 asked not to keep it.
 
 #### Rename several items
@@ -907,7 +953,7 @@ Live capture also needs manual permission and hardware checks:
 ## CI and releases
 
 Pull requests and pushes to `main` run formatting, Clippy, and tests on
-macOS, Linux, and Windows. Linux also checks the GoReleaser configuration.
+macOS and Linux. Linux also checks the GoReleaser configuration.
 Clippy and tests use the release profile with an explicit native target so
 the release builder can reuse optimized dependencies. CI enables debug
 assertions only for the Sensei package during checks to isolate test catalogs
@@ -940,10 +986,11 @@ Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 | --- | --- | --- |
 | macOS 15+ | Apple Silicon | `Sensei_<version>_darwin_arm64.zip` (app + CLI) |
 | macOS 15+ | Apple Silicon | `.tar.gz` (CLI only) |
-| Linux | x86-64, ARM64 | DEB and RPM (bundle or split packages), `.tar.gz` (CLI + companion) |
-| Windows | x86-64 | `.zip` (CLI + companion) |
+| Linux | x86-64, ARM64 | `.tar.gz` (CLI + companion), checked-in Arch `PKGBUILD` |
 
-Recording on Linux and Windows is experimental.
+Recording on Linux is experimental. New releases do not produce DEB or RPM
+packages; older downloads remain available. The Arch recipe pins a published
+release and its tarball checksums and is updated separately after publication.
 macOS binaries are Developer ID signed and notarized using GoReleaser and Quill,
 with a microphone entitlement. Releases
 include `checksums.txt` and update the `sensei` cask in `iwonderdesigns/homebrew-tap`.
@@ -965,7 +1012,7 @@ For local release validation on macOS, use Rustup (not just Homebrew Rust),
 full Xcode with a macOS 15+ SDK and Swift libraries for Apple Silicon, and:
 
 ```sh
-brew install go-task goreleaser cmake zig cargo-zigbuild mingw-w64
+brew install go-task goreleaser cmake zig cargo-zigbuild
 rustup toolchain install stable --profile minimal --component clippy --component rustfmt
 rustup default stable
 # Adjust this path if Xcode is installed elsewhere:
@@ -975,8 +1022,8 @@ task release:snapshot
 ```
 
 GoReleaser installs the Rust target libraries automatically. Apple targets use
-Cargo and Apple's Swift toolchain, Linux cross-builds use Zig, and Windows
-cross-builds use MinGW. Snapshot artifacts go into the ignored `dist/` directory.
+Cargo and Apple's Swift toolchain, and Linux cross-builds use Zig.
+Snapshot artifacts go into the ignored `dist/` directory.
 `sensei --version` reports the release tag (or Git version with `task build`).
 
 On macOS, `task build` and `task run` sign local builds with the sole valid
@@ -1002,8 +1049,8 @@ GitHub release. They do not commit or push source changes.
 
 The CLI, file handling, decoding, resampling, and mixing are Rust. The macOS
 backend uses `screencapturekit` bindings, which build their own Swift bridge to
-Apple's framework. Windows and Linux capture backends are not implemented.
-Their CLI entry points return an explicit unsupported-platform error.
+Apple's framework. The Linux capture backend uses PulseAudio or PipeWire-Pulse
+through `pactl` and `parec`.
 
 Image repair, compressed formats, separate tracks, speaker labeling, and background
 recording are outside this MVP.

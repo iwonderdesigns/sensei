@@ -5,10 +5,18 @@
 mod binary;
 mod browse;
 mod client;
+#[allow(dead_code)]
+#[path = "../../src/companion_ipc.rs"]
+mod companion_ipc;
 mod editor;
+#[cfg(target_os = "linux")]
+mod fonts;
 mod manage;
+#[path = "../../src/omarchy_theme.rs"]
+mod omarchy_theme;
 #[cfg(target_os = "linux")]
 mod overlay;
+mod recording_control;
 mod recordings;
 #[cfg(feature = "screenshots")]
 mod shots;
@@ -51,6 +59,7 @@ const NOTE_SLOT: usize = 1;
 
 enum Event {
     Action(String),
+    Command(companion_ipc::Action, mpsc::SyncSender<&'static str>),
     Reply(&'static str, Option<Value>),
     /// A transcription or summary finished for a recording.
     Generated(&'static str, i64, Option<Value>),
@@ -139,6 +148,10 @@ struct App {
     tx: Sender,
     rx: mpsc::Receiver<Event>,
     tray: Option<tray::Tray>,
+    _commands: Option<companion_ipc::Listener>,
+    theme: omarchy_theme::ThemeLoader,
+    #[cfg(target_os = "linux")]
+    fonts: fonts::Fonts,
     drafts: [Draft; 2],
     /// Whether each tab shows its editor in place of the details.
     adding: [bool; 2],
@@ -168,7 +181,7 @@ struct App {
     /// When `session` arrived, to advance its elapsed time between polls.
     session_at: Instant,
     pending: bool,
-    stop_after_poll: Option<String>,
+    record_control: recording_control::Control,
     /// The recording notice the user dismissed.
     dismissed: Option<String>,
     poll: Option<Instant>,
@@ -198,6 +211,18 @@ impl App {
 
     fn handle(&mut self, ctx: &egui::Context, event: Event) {
         match event {
+            Event::Command(action, ack) => {
+                let reply = if action == companion_ipc::Action::Record && self.record_control.busy()
+                {
+                    "busy"
+                } else {
+                    if action != companion_ipc::Action::Ping {
+                        self.handle(ctx, Event::Action(action.name().into()));
+                    }
+                    "ok"
+                };
+                let _ = ack.send(reply);
+            }
             Event::Action(a) => match a.as_str() {
                 "note" | "memory" => {
                     self.quick = true;
@@ -248,7 +273,7 @@ impl App {
     fn idle(&self) -> bool {
         !self.visible
             && !self.pending
-            && self.stop_after_poll.is_none()
+            && !self.record_control.busy()
             && !self.recordings.busy()
             && !self.note_manage.busy()
             && !self.memory_manage.busy()
@@ -339,26 +364,10 @@ impl App {
         ctx.request_repaint();
     }
 
-    fn record(&mut self, source: &str) {
-        if source == "system" && self.session["state"] != "idle" {
-            return;
+    fn record(&mut self, source: &'static str) {
+        if self.record_control.begin(self.pending, source) && !self.pending {
+            self.poll_status();
         }
-        if self.pending {
-            if let Some(id) = self.session["id"].as_str() {
-                self.stop_after_poll = Some(id.to_owned());
-            }
-            return;
-        }
-        let (path, body) = match self.session["state"].as_str() {
-            Some("idle") if self.session["available"] == false => return,
-            Some("idle") => (START, json!({"source":source})),
-            Some("recording" | "starting") => (STOP, json!({"id":self.session["id"]})),
-            Some("finalizing") => return,
-            _ => (STATUS, Value::Null),
-        };
-        self.pending = true;
-        self.poll = None;
-        self.tx.request(path, body);
     }
     fn status(&mut self, v: Value) {
         self.pending = false;
@@ -368,8 +377,9 @@ impl App {
             && v["state"] == "idle"
             && !self.session["state"].is_null()
             && self.session["state"] != "idle"
+            && self.recordings.list.start()
         {
-            self.load(Mode::Recordings);
+            self.tx.request(recordings::LIST, Value::Null);
         }
         let seconds = v["seconds"].as_u64().unwrap_or_default();
         let time = format!("● {:02}:{:02}", seconds / 60, seconds % 60);
@@ -389,12 +399,6 @@ impl App {
         }
         self.session = v;
         self.session_at = Instant::now();
-        if let Some(id) = self.stop_after_poll.take()
-            && self.session["id"] == id
-            && self.session["state"] != "finalizing"
-        {
-            self.record("both");
-        }
     }
     fn reply(&mut self, ctx: &egui::Context, path: &str, value: Option<Value>) {
         // These operations start the server, so its version may have changed.
@@ -522,7 +526,17 @@ impl App {
                     self.hide(ctx)
                 }
             }
-            _ => self.status(value.unwrap_or_default()),
+            STATUS | START | STOP => {
+                let status = value.unwrap_or_default();
+                let next = self.record_control.reply(path, &status);
+                self.status(status);
+                if let Some((path, body)) = next {
+                    self.pending = true;
+                    self.poll = None;
+                    self.tx.request(path, body);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -551,7 +565,7 @@ impl App {
         let state = session["state"].as_str();
         if let Some("recording" | "starting" | "finalizing") = state {
             egui::Frame::new()
-                .fill(style::DANGER.gamma_multiply(0.14))
+                .fill(style::recording_color(ui).gamma_multiply(0.14))
                 .corner_radius(8)
                 // Inset Stop the way the tab switch insets its tabs.
                 .inner_margin(egui::Margin {
@@ -562,15 +576,15 @@ impl App {
                 })
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.set_min_height(style::BUTTON_HEIGHT);
+                        ui.set_min_height(style::control_height(ui));
                         match state {
                             Some("recording") => {
                                 let seconds = session["seconds"].as_u64().unwrap_or_default()
                                     + self.session_at.elapsed().as_secs();
                                 ui.label(
-                                    egui::RichText::new(icon::RECORD)
-                                        .size(16.)
-                                        .color(style::DANGER),
+                                    style::icon_text(icon::RECORD)
+                                        .size(style::text_size(ui, 16.))
+                                        .color(style::recording_color(ui)),
                                 );
                                 ui.label(
                                     egui::RichText::new(recordings::clock(seconds as f64))
@@ -591,8 +605,8 @@ impl App {
                             }
                         }
                         let stop = match state {
-                            Some("recording") => Some(style::danger(icon::STOP, "Stop")),
-                            Some("starting") => Some(style::danger(icon::X, "Cancel")),
+                            Some("recording") => Some(style::danger(ui, icon::STOP, "Stop")),
+                            Some("starting") => Some(style::danger(ui, icon::X, "Cancel")),
                             _ => None,
                         };
                         if let Some(stop) = stop
@@ -616,30 +630,34 @@ impl App {
             // A split button, drawn right to left: the menu, then Record.
             ui.spacing_mut().item_spacing.x = 1.;
             let enabled = available && !busy;
-            let caret = style::primary(icon::CARET_DOWN, "")
+            let caret = style::primary(ui, icon::CARET_DOWN, "")
                 .corner_radius(egui::CornerRadius {
                     nw: 0,
                     sw: 0,
                     ne: 8,
                     se: 8,
                 })
-                .min_size(egui::vec2(28., style::BAR_HEIGHT));
+                .min_size(egui::vec2(
+                    28. * style::text_size(ui, 1.),
+                    style::bar_height(ui),
+                ));
             ui.add_enabled_ui(enabled, |ui| {
                 egui::containers::menu::MenuButton::from_button(caret).ui(ui, |ui| {
-                    let system = style::with_icon(icon::SPEAKER_HIGH, "Record system audio only");
+                    let system =
+                        style::with_icon(ui, icon::SPEAKER_HIGH, "Record system audio only");
                     if ui.button(system).clicked() {
                         action = Some("system");
                     }
                 });
             });
-            let record = style::primary(icon::RECORD, "Record")
+            let record = style::primary(ui, icon::RECORD, "Record")
                 .corner_radius(egui::CornerRadius {
                     nw: 8,
                     sw: 8,
                     ne: 0,
                     se: 0,
                 })
-                .min_size(egui::vec2(0., style::BAR_HEIGHT));
+                .min_size(egui::vec2(0., style::bar_height(ui)));
             if ui
                 .add_enabled(enabled, record)
                 .on_hover_text(tip)
@@ -652,7 +670,7 @@ impl App {
             ui.weak("Checking…");
             ui.spinner();
         } else {
-            let check = egui::Button::new(style::with_icon(icon::ARROW_CLOCKWISE, "Check"))
+            let check = egui::Button::new(style::with_icon(ui, icon::ARROW_CLOCKWISE, "Check"))
                 .min_size(egui::vec2(0., style::BAR_HEIGHT));
             if ui
                 .add(check)
@@ -799,7 +817,7 @@ impl App {
                         Some(icon::NOTE),
                         "No notes yet",
                         &format!("Write one and it’s saved to {}.", self.notes_for),
-                        |ui| ui.add(style::primary(icon::PLUS, "New note")).clicked(),
+                        |ui| ui.add(style::primary(ui, icon::PLUS, "New note")).clicked(),
                     );
                 } else {
                     style::empty_state(
@@ -937,7 +955,10 @@ impl App {
                         Some(icon::BRAIN),
                         "No memories yet",
                         "Memories are facts and preferences Sensei keeps for your agents.",
-                        |ui| ui.add(style::primary(icon::PLUS, "New memory")).clicked(),
+                        |ui| {
+                            ui.add(style::primary(ui, icon::PLUS, "New memory"))
+                                .clicked()
+                        },
                     );
                 } else {
                     style::empty_state(
@@ -972,7 +993,7 @@ impl App {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add(
-                        egui::Label::new(egui::RichText::new(text).size(15.))
+                        egui::Label::new(egui::RichText::new(text).size(style::text_size(ui, 15.)))
                             .wrap()
                             .selectable(true),
                     );
@@ -1038,7 +1059,6 @@ impl App {
                 egui::WindowLevel::Normal
             }));
         }
-        // A tab loads the first time it is shown, such as at launch on Windows.
         let requested = match self.mode {
             Mode::Recordings => self.recordings.list.requested,
             Mode::Notes => self.notes.requested,
@@ -1047,7 +1067,11 @@ impl App {
         if !requested {
             self.load(self.mode);
         }
-        ctx.style_mut(style::configure);
+        ctx.request_repaint_after(omarchy_theme::REFRESH_INTERVAL);
+        let theme = self.theme.refresh();
+        #[cfg(target_os = "linux")]
+        self.fonts.refresh(ctx, theme.is_some());
+        style::configure_context(ctx, theme);
         let record = self.draw_window(ctx, style::TOP_INSET, cfg!(target_os = "macos"));
         match record {
             Some("check") => self.poll_status(),
@@ -1082,7 +1106,7 @@ impl App {
         top_inset: (i8, i8),
         draggable_bar: bool,
     ) -> Option<&'static str> {
-        let background = style::background(ctx.style().visuals.dark_mode);
+        let background = style::background(&ctx.style().visuals);
         let mut record = None;
         egui::TopBottomPanel::top("mode")
             .show_separator_line(false)
@@ -1116,7 +1140,7 @@ impl App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.overlay {
                             if ui
-                                .button(icon::X)
+                                .button(style::icon_text(icon::X))
                                 .on_hover_text("Hide companion (Esc)")
                                 .clicked()
                             {
@@ -1174,30 +1198,17 @@ impl Drop for Instance {
 }
 
 fn instance_lock() -> std::io::Result<Instance> {
-    let catalog = std::env::var_os("SENSEI_CATALOG")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".config/sensei/sensei.db")))
-        .ok_or_else(|| std::io::Error::other("Missing home directory"))?;
-    if let Some(parent) = catalog.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let sidecar = |suffix: &str| {
-        let mut name = catalog.as_os_str().to_owned();
-        name.push(suffix);
-        std::path::PathBuf::from(name)
-    };
+    let paths = companion_ipc::Paths::discover()?;
     let file = std::fs::File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .read(true)
-        .open(sidecar(".desktop.lock"))?;
+        .open(paths.sidecar(".desktop.lock"))?;
     file.try_lock()?;
-    // Windows blocks reads of a locked file, so the PID gets its own file.
     // Write it whole before it appears, so a reader never sees a partial PID.
-    let pid = sidecar(".desktop.pid");
-    let staged = sidecar(".desktop.pid.tmp");
+    let pid = paths.sidecar(".desktop.pid");
+    let staged = paths.sidecar(".desktop.pid.tmp");
     std::fs::write(&staged, std::process::id().to_string())?;
     std::fs::rename(&staged, &pid)?;
     Ok(Instance { _lock: file, pid })
@@ -1289,19 +1300,41 @@ fn unified_title_bar(window: &impl raw_window_handle::HasWindowHandle) {
 
 impl App {
     fn new(ctx: egui::Context) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let (tx, rx) = mpsc::channel();
-        let tx = Sender(tx, Arc::new(Mutex::new(ctx)));
-        let tray = tray::Tray::new(tx.clone())?;
-        // Windows opens the window at launch; elsewhere it starts hidden.
-        tray.window_shown(cfg!(windows));
+        let mut app = Self::state(ctx);
+        let tx = app.tx.clone();
+        app.tray = tray::optional(tx.clone());
+        if let Some(tray) = &app.tray {
+            tray.window_shown(false);
+        }
+        let commands = tx.clone();
+        app._commands = Some(companion_ipc::Listener::bind(
+            companion_ipc::Paths::discover()?.endpoint()?,
+            move |action| {
+                let (ack, reply) = mpsc::sync_channel(1);
+                commands.send(Event::Command(action, ack));
+                reply
+                    .recv_timeout(companion_ipc::ACK_TIMEOUT)
+                    .unwrap_or("unconfirmed")
+            },
+        )?);
 
         tx.request(STATUS, Value::Null);
         tx.request(SERVER, Value::Null);
         watch_executable(tx.clone());
-        Ok(App {
+        Ok(app)
+    }
+
+    fn state(ctx: egui::Context) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let tx = Sender(tx, Arc::new(Mutex::new(ctx)));
+        App {
             tx,
             rx,
-            tray: Some(tray),
+            tray: None,
+            _commands: None,
+            theme: omarchy_theme::ThemeLoader::new(),
+            #[cfg(target_os = "linux")]
+            fonts: Default::default(),
             drafts: Default::default(),
             adding: [false; 2],
             mode: Mode::Recordings,
@@ -1317,7 +1350,7 @@ impl App {
             memory_manage: Default::default(),
             markdown: Default::default(),
             focus: true,
-            visible: cfg!(windows),
+            visible: false,
             overlay: false,
             quitting: false,
             ids: vec![],
@@ -1326,12 +1359,12 @@ impl App {
             session: Value::Null,
             session_at: Instant::now(),
             pending: true,
-            stop_after_poll: None,
+            record_control: Default::default(),
             dismissed: None,
             poll: None,
             server_checked: Some(Instant::now()),
             replacing: false,
-        })
+        }
     }
 }
 
@@ -1397,6 +1430,52 @@ impl eframe::App for &mut App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn command_acknowledgements_preserve_drafts_and_report_busy_recording() {
+        let ctx = egui::Context::default();
+        let mut app = App::state(ctx.clone());
+        app.loading = true;
+        app.memories.requested = true;
+        app.drafts[NOTE_SLOT].body = "Unsaved note".into();
+        app.drafts[MEMORY_SLOT].body = "Unsaved memory".into();
+        for (action, visible, mode) in [
+            (companion_ipc::Action::Note, true, Mode::Notes),
+            (companion_ipc::Action::Toggle, false, Mode::Notes),
+            (companion_ipc::Action::Memory, true, Mode::Memories),
+            (companion_ipc::Action::Toggle, false, Mode::Memories),
+            (companion_ipc::Action::Note, true, Mode::Notes),
+        ] {
+            let (ack, reply) = mpsc::sync_channel(1);
+            app.handle(&ctx, Event::Command(action, ack));
+            assert_eq!(reply.try_recv().unwrap(), "ok");
+            assert_eq!(app.visible, visible);
+            assert_eq!(app.mode, mode);
+            assert_eq!(app.drafts[NOTE_SLOT].body, "Unsaved note");
+            assert_eq!(app.drafts[MEMORY_SLOT].body, "Unsaved memory");
+        }
+        app.record_control = recording_control::Control::Changing;
+        let (ack, reply) = mpsc::sync_channel(1);
+        app.handle(&ctx, Event::Command(companion_ipc::Action::Record, ack));
+        assert_eq!(reply.try_recv().unwrap(), "busy");
+        assert_eq!(app.record_control, recording_control::Control::Changing);
+    }
+
+    #[test]
+    fn failed_save_keeps_the_editor_and_its_draft() {
+        let ctx = egui::Context::default();
+        let mut app = App::state(ctx.clone());
+        app.quick = true;
+        app.visible = true;
+        app.mode = Mode::Notes;
+        app.adding[NOTE_SLOT] = true;
+        app.drafts[NOTE_SLOT].body = "Keep this draft".into();
+        app.drafts[NOTE_SLOT].saving = true;
+        app.reply(&ctx, NOTE, None);
+        assert!(app.visible && app.adding[NOTE_SLOT]);
+        assert_eq!(app.drafts[NOTE_SLOT].body, "Keep this draft");
+        assert!(!app.drafts[NOTE_SLOT].saving);
+        assert!(app.drafts[NOTE_SLOT].error.contains("unconfirmed"));
+    }
     #[test]
     fn first_line_skips_blank_lines() {
         assert_eq!(first_line("\n  Remember this \nmore"), "Remember this");

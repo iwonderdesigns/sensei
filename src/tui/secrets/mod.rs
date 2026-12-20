@@ -1677,8 +1677,6 @@ fn copy(clipboard: &mut Option<arboard::Clipboard>, text: &str) -> Result<()> {
     let set = clipboard.set();
     #[cfg(target_os = "macos")]
     let set = arboard::SetExtApple::exclude_from_history(set);
-    #[cfg(windows)]
-    let set = arboard::SetExtWindows::exclude_from_monitoring(set);
     set.text(text)?;
     Ok(())
 }

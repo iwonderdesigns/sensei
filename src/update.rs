@@ -51,7 +51,7 @@ pub fn install_gui() -> Result<()> {
 }
 
 fn release_agent() -> ureq::Agent {
-    // Use the TLS provider supported by our Zig and MinGW release builds.
+    // Use the TLS provider supported by our Zig release builds.
     #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     ureq::Agent::config_builder()
@@ -134,8 +134,7 @@ pub fn run(check_only: bool) -> Result<()> {
     #[cfg(target_os = "linux")]
     if executable == Path::new("/usr/bin/sensei") {
         bail!(
-            "System installation. Install the new .deb or .rpm with apt or dnf from {}",
-            release.html_url
+            "Package-managed installation. On Arch, rebuild packaging/arch/PKGBUILD for the published release and upgrade with pacman. DEB/RPM releases are retired; migrate explicitly to a tarball or Arch package without purging your data. See {GITHUB_REPO}#linux-package-migration"
         );
     }
     let running = Running::detect();
@@ -144,28 +143,24 @@ pub fn run(check_only: bool) -> Result<()> {
         Installation::Homebrew { brew, kind } => {
             println!("Updating Sensei with Homebrew...");
             install_with_homebrew(&brew, kind, &latest)?;
-            Some(brew.with_file_name("sensei"))
+            brew.with_file_name("sensei")
         }
         Installation::Cargo(root) => {
             println!("Updating Sensei with Cargo...");
             install_with_cargo(&root, &release.tag_name)?;
-            // On Windows Cargo installs only after this process exits.
-            cfg!(unix).then_some(executable)
+            executable
         }
         #[cfg(target_os = "macos")]
         Installation::Bundle => {
             desktop::update_bundle(&agent, &release, &executable)?;
-            Some(executable)
+            executable
         }
         Installation::Standalone => {
             install_archive(&agent, &release, &latest, &executable)?;
-            Some(executable)
+            executable
         }
     };
-    match updated {
-        Some(updated) => running.restart(&updated),
-        None => running.remind(),
-    }
+    running.restart(&updated);
     Ok(())
 }
 
@@ -204,12 +199,6 @@ impl Running {
                     "warning: could not restart the Sensei {command}. Run `sensei {command} restart` to use the update."
                 );
             }
-        }
-    }
-
-    fn remind(&self) {
-        for command in self.commands() {
-            println!("Run `sensei {command} restart` once the update finishes.");
         }
     }
 }
@@ -303,11 +292,7 @@ fn detect_installation(executable: &Path) -> Result<Installation> {
     let installed: CargoInstalls = serde_json::from_reader(BufReader::new(file))
         .with_context(|| format!("could not read {}", metadata.display()))?;
     if installed.installs.iter().any(|(id, install)| {
-        id.starts_with("sensei ")
-            && install
-                .bins
-                .iter()
-                .any(|bin| bin == "sensei" || bin == "sensei.exe")
+        id.starts_with("sensei ") && install.bins.iter().any(|bin| bin == "sensei")
     }) {
         return Ok(Installation::Cargo(root.to_path_buf()));
     }
@@ -377,34 +362,6 @@ fn install_with_cargo(root: &Path, tag: &str) -> Result<()> {
     )
 }
 
-#[cfg(windows)]
-fn install_with_cargo(root: &Path, tag: &str) -> Result<()> {
-    // Cargo replaces the binary by renaming over it, which Windows denies
-    // while Sensei is running. Start Cargo after this process exits.
-    let powershell = PathBuf::from(env::var_os("SystemRoot").context("SystemRoot is not set")?)
-        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    Command::new(powershell)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            r#"
-                $ErrorActionPreference = 'Stop'
-                Wait-Process -Id $env:SENSEI_UPDATE_PARENT -ErrorAction SilentlyContinue
-                & cargo.exe install --locked --force --git $env:SENSEI_UPDATE_REPO --tag $env:SENSEI_VERSION --root $env:SENSEI_UPDATE_ROOT sensei
-                exit $LASTEXITCODE
-            "#,
-        ])
-        .env("SENSEI_UPDATE_PARENT", std::process::id().to_string())
-        .env("SENSEI_UPDATE_REPO", GITHUB_REPO)
-        .env("SENSEI_UPDATE_ROOT", root)
-        .env("SENSEI_VERSION", tag)
-        .spawn()
-        .context("could not start the Cargo updater")?;
-    println!("Cargo will finish the update after Sensei exits.");
-    Ok(())
-}
-
 fn download(agent: &ureq::Agent, release: &Release, name: &str) -> Result<Vec<u8>> {
     stable_version(&release.tag_name).context("Invalid release tag")?;
     let asset = release
@@ -464,7 +421,6 @@ fn install_archive(
         ("macos", "aarch64") => "darwin_arm64.tar.gz",
         ("linux", "aarch64") => "linux_arm64.tar.gz",
         ("linux", "x86_64") => "linux_amd64.tar.gz",
-        ("windows", "x86_64") => "windows_amd64.zip",
         _ => bail!(
             "no standalone Sensei release for {} {}",
             env::consts::OS,
@@ -544,44 +500,9 @@ fn extract_executable(archive: &[u8], destination: &mut fs::File, name: &str) ->
     bail!("the archive does not contain the {name} binary");
 }
 
-#[cfg(windows)]
-fn extract_executable(archive: &[u8], destination: &mut fs::File, name: &str) -> Result<()> {
-    let mut archive = zip::ZipArchive::new(io::Cursor::new(archive))?;
-    let mut entry = archive.by_name(&format!("{name}.exe"))?;
-    ensure!(
-        entry.is_file() && !entry.is_symlink(),
-        "sensei.exe is not a regular file"
-    );
-    io::copy(&mut entry, destination)?;
-    Ok(())
-}
-
 #[cfg(unix)]
 fn replace_executable(replacement: NamedTempFile, executable: &Path) -> Result<()> {
     replacement.persist(executable)?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn replace_executable(replacement: NamedTempFile, executable: &Path) -> Result<()> {
-    // Windows lets us rename a running executable but keeps it open until
-    // exit. Keep one previous binary here and restore it if publishing fails.
-    let previous = executable.with_extension("sensei-previous.exe");
-    match fs::remove_file(&previous) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    fs::rename(executable, &previous)?;
-    if let Err(error) = replacement.persist(executable) {
-        if let Err(restore_error) = fs::rename(&previous, executable) {
-            bail!(
-                "{error}; could not restore the previous executable from {}: {restore_error}",
-                previous.display()
-            );
-        }
-        return Err(error.into());
-    }
     Ok(())
 }
 

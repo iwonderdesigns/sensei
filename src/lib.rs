@@ -4,10 +4,13 @@ pub mod backend;
 pub mod catalog;
 pub mod cli;
 pub mod companion;
+#[allow(dead_code)]
+mod companion_ipc;
 mod console;
 pub mod mcp;
 mod memory;
 pub mod notes;
+pub(crate) mod omarchy_theme;
 pub mod output;
 pub mod paths;
 pub mod process;

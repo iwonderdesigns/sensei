@@ -1,5 +1,6 @@
 //! The window's look: fonts, type scale, colors and shared widgets.
 use super::Mode;
+use crate::omarchy_theme::{OmarchyTheme, Rgb};
 use eframe::egui::{
     self, Button, Color32, FontFamily, FontId, Frame, Response, RichText, Stroke, TextStyle, Ui,
     vec2,
@@ -40,22 +41,81 @@ pub fn markdown(ui: &mut Ui, cache: &mut egui_commonmark::CommonMarkCache, text:
 
 /// Add the Phosphor icon font. Call once for each new egui context.
 pub fn install_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    ctx.set_fonts(fonts);
+    ctx.set_fonts(font_definitions());
 }
 
-/// The window background.
-pub fn background(dark: bool) -> Color32 {
-    if dark {
-        Color32::from_rgb(31, 32, 35)
+pub fn icon_family() -> FontFamily {
+    FontFamily::Name("phosphor-icons".into())
+}
+
+pub fn font_definitions() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "phosphor".into(),
+        egui_phosphor::Variant::Regular.font_data().into(),
+    );
+    // Icon metrics must not determine text line heights, and Nerd Fonts reuse
+    // Phosphor's private-use codepoints for unrelated glyphs.
+    fonts
+        .families
+        .insert(icon_family(), vec!["phosphor".into()]);
+    fonts
+}
+
+fn theme_id() -> egui::Id {
+    egui::Id::new("sensei.omarchy-theme")
+}
+
+fn base_style_id() -> egui::Id {
+    egui::Id::new("sensei.base-style")
+}
+
+fn current_theme(ui: &Ui) -> Option<OmarchyTheme> {
+    ui.ctx()
+        .data(|data| data.get_temp::<Option<OmarchyTheme>>(theme_id()))
+        .flatten()
+}
+
+fn font_scale(theme: Option<OmarchyTheme>) -> f32 {
+    theme.map_or(1.0, |theme| theme.shell.font_size / 12.0)
+}
+
+pub fn text_size(ui: &Ui, size: f32) -> f32 {
+    size * font_scale(current_theme(ui))
+}
+
+pub fn control_height(ui: &Ui) -> f32 {
+    BUTTON_HEIGHT * font_scale(current_theme(ui))
+}
+
+pub fn bar_height(ui: &Ui) -> f32 {
+    BAR_HEIGHT * font_scale(current_theme(ui))
+}
+
+fn color(rgb: Rgb) -> Color32 {
+    Color32::from_rgb(rgb.r, rgb.g, rgb.b)
+}
+
+fn alpha(rgb: Rgb, alpha: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        rgb.r,
+        rgb.g,
+        rgb.b,
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
+}
+
+fn text_color(color: Color32) -> Color32 {
+    let luminance =
+        u32::from(color.r()) * 299 + u32::from(color.g()) * 587 + u32::from(color.b()) * 114;
+    if luminance >= 145_000 {
+        Color32::BLACK
     } else {
-        Color32::from_rgb(245, 245, 248)
+        Color32::WHITE
     }
 }
 
-/// A raised surface, such as a card or a text field.
-pub fn card(dark: bool) -> Color32 {
+fn card(dark: bool) -> Color32 {
     if dark {
         Color32::from_rgb(42, 43, 47)
     } else {
@@ -63,32 +123,136 @@ pub fn card(dark: bool) -> Color32 {
     }
 }
 
-pub fn configure(style: &mut egui::Style) {
+/// Configure one egui context. A missing theme restores the platform defaults.
+pub fn configure_context(ctx: &egui::Context, theme: Option<OmarchyTheme>) {
+    if theme.is_none() {
+        let baseline = ctx.data_mut(|data| {
+            data.insert_temp(theme_id(), theme);
+            data.remove_temp::<egui::Style>(base_style_id())
+        });
+        ctx.style_mut(|style| {
+            if let Some(baseline) = baseline {
+                *style = baseline;
+            }
+            configure_style(style, None);
+        });
+        return;
+    }
+    let baseline = ctx
+        .data(|data| data.get_temp::<egui::Style>(base_style_id()))
+        .unwrap_or_else(|| ctx.style().as_ref().clone());
+    ctx.data_mut(|data| {
+        if data.get_temp::<egui::Style>(base_style_id()).is_none() {
+            data.insert_temp(base_style_id(), baseline.clone());
+        }
+        data.insert_temp(theme_id(), theme);
+    });
+    ctx.style_mut(|style| {
+        *style = baseline;
+        configure_style(style, theme.as_ref());
+    });
+}
+
+fn configure_style(style: &mut egui::Style, theme: Option<&OmarchyTheme>) {
+    if let Some(theme) = theme {
+        style.visuals = if theme.dark {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        };
+    }
+    let scale = font_scale(theme.copied());
     style.text_styles = [
         (
             TextStyle::Heading,
-            FontId::new(TITLE, FontFamily::Proportional),
+            FontId::new(TITLE * scale, FontFamily::Proportional),
         ),
-        (TextStyle::Body, FontId::new(BODY, FontFamily::Proportional)),
+        (
+            TextStyle::Body,
+            FontId::new(BODY * scale, FontFamily::Proportional),
+        ),
         (
             TextStyle::Button,
-            FontId::new(BODY, FontFamily::Proportional),
+            FontId::new(BODY * scale, FontFamily::Proportional),
         ),
         (
             TextStyle::Small,
-            FontId::new(META, FontFamily::Proportional),
+            FontId::new(META * scale, FontFamily::Proportional),
         ),
         (
             TextStyle::Monospace,
-            FontId::new(MONO, FontFamily::Monospace),
+            FontId::new(MONO * scale, FontFamily::Monospace),
         ),
     ]
     .into();
+    if let Some(theme) = theme {
+        style.spacing.interact_size.y = BUTTON_HEIGHT * scale;
+        style.spacing.item_spacing = vec2(8. * scale, 12. * scale);
+        style.spacing.button_padding = vec2(12. * scale, 5. * scale);
+        let visuals = &mut style.visuals;
+        let shell = theme.shell;
+        let widgets = &mut visuals.widgets;
+        let text = color(shell.bar_text);
+        let border = alpha(shell.normal_border, shell.normal_border_alpha);
+        let focus = alpha(shell.focus_border, shell.focus_border_alpha);
+        let accent = color(shell.active_border);
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+            &mut widgets.noninteractive,
+        ] {
+            widget.corner_radius = 8.into();
+            widget.expansion = 0.;
+            widget.fg_stroke.color = text;
+        }
+        widgets.hovered.fg_stroke.color = color(shell.active_border_foreground);
+        widgets.active.fg_stroke.color = color(shell.active_border_foreground);
+        widgets.open.fg_stroke.color = color(shell.selected_color);
+        widgets.noninteractive.bg_stroke = Stroke::new(shell.normal_border_width, border);
+        widgets.inactive.bg_fill = alpha(shell.normal_color, shell.normal_fill_alpha);
+        widgets.inactive.bg_stroke = Stroke::new(shell.normal_border_width, border);
+        widgets.hovered.bg_fill = alpha(theme.colors.selection, shell.hover_fill_alpha);
+        widgets.hovered.bg_stroke = Stroke::new(shell.focus_border_width, focus);
+        widgets.active.bg_fill = alpha(theme.colors.selection, shell.selected_fill_alpha);
+        widgets.active.bg_stroke =
+            Stroke::new(shell.focus_border_width, color(shell.active_border));
+        widgets.open.bg_fill = widgets.active.bg_fill;
+        widgets.open.bg_stroke = widgets.active.bg_stroke;
+        widgets.noninteractive.bg_fill = color(theme.colors.lighter_background);
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+            &mut widgets.noninteractive,
+        ] {
+            widget.weak_bg_fill = widget.bg_fill;
+        }
+        visuals.panel_fill = color(shell.bar_background);
+        visuals.window_fill = color(shell.bar_background);
+        visuals.extreme_bg_color = color(theme.colors.darker_background);
+        visuals.faint_bg_color = color(theme.colors.dark_background);
+        visuals.text_edit_bg_color = Some(color(theme.colors.lighter_background));
+        visuals.weak_text_color = Some(color(theme.colors.light_foreground));
+        visuals.warn_fg_color = color(theme.colors.yellow);
+        visuals.error_fg_color = color(theme.colors.red);
+        visuals.hyperlink_color = accent;
+        visuals.selection.bg_fill = alpha(theme.colors.selection, shell.selection_fill_alpha);
+        visuals.selection.stroke.color = color(shell.focus_color);
+        return;
+    }
     style.spacing.interact_size.y = BUTTON_HEIGHT;
     style.spacing.item_spacing = vec2(8., 12.);
     style.spacing.button_padding = vec2(12., 5.);
     let visuals = &mut style.visuals;
     let dark = visuals.dark_mode;
+    visuals.panel_fill = if dark {
+        Color32::from_rgb(31, 32, 35)
+    } else {
+        Color32::from_rgb(245, 245, 248)
+    };
     let widgets = &mut visuals.widgets;
     for widget in [
         &mut widgets.inactive,
@@ -127,11 +291,19 @@ pub fn configure(style: &mut egui::Style) {
     } else {
         Color32::from_rgb(216, 231, 252)
     };
-    visuals.selection.stroke.color = accent_text(dark);
+    visuals.selection.stroke.color = if dark {
+        Color32::from_rgb(103, 174, 255)
+    } else {
+        ACCENT
+    };
 }
 
 /// The accent as text or an outline, readable on either background.
-pub fn accent_text(dark: bool) -> Color32 {
+pub fn accent_text(ui: &Ui) -> Color32 {
+    if let Some(theme) = current_theme(ui) {
+        return color(theme.shell.active_border);
+    }
+    let dark = ui.visuals().dark_mode;
     if dark {
         Color32::from_rgb(103, 174, 255)
     } else {
@@ -139,43 +311,91 @@ pub fn accent_text(dark: bool) -> Color32 {
     }
 }
 
+/// The window background.
+pub fn background(visuals: &egui::Visuals) -> Color32 {
+    visuals.panel_fill
+}
+
+/// The foreground used on the primary action.
+pub fn primary_color(ui: &Ui) -> Color32 {
+    current_theme(ui)
+        .map(|theme| color(theme.colors.accent))
+        .unwrap_or(ACCENT)
+}
+
+/// The foreground used on destructive actions and recording status.
+pub fn danger_color(ui: &Ui) -> Color32 {
+    current_theme(ui)
+        .map(|theme| color(theme.colors.red))
+        .unwrap_or(DANGER)
+}
+
+pub fn recording_color(ui: &Ui) -> Color32 {
+    current_theme(ui)
+        .map(|theme| color(theme.shell.active))
+        .unwrap_or(DANGER)
+}
+
 /// An item's title, such as above its details.
 pub fn title(text: &str) -> RichText {
     RichText::new(text).heading().strong()
 }
 
-/// A button label with a leading icon.
-pub fn with_icon(icon: &str, label: &str) -> String {
-    format!("{icon}  {label}")
+pub fn icon_text(icon: &str) -> RichText {
+    RichText::new(icon).family(icon_family())
 }
 
-fn filled(icon: &str, label: &str, fill: Color32) -> Button<'static> {
-    let text = match (icon.is_empty(), label.is_empty()) {
-        (true, _) => label.to_owned(),
-        (false, true) => icon.to_owned(),
-        (false, false) => with_icon(icon, label),
-    };
-    Button::new(RichText::new(text).strong().color(Color32::WHITE))
-        .fill(fill)
-        .stroke(Stroke::NONE)
+/// A button label with a leading icon.
+pub fn with_icon(ui: &Ui, icon: &str, label: &str) -> egui::text::LayoutJob {
+    icon_label(ui, icon, RichText::new(label))
+}
+
+fn icon_label(ui: &Ui, icon: &str, label: RichText) -> egui::text::LayoutJob {
+    let font = TextStyle::Button.resolve(ui.style());
+    let label_job =
+        egui::WidgetText::from(label).into_layout_job(ui.style(), font.into(), egui::Align::Center);
+    let format = label_job.sections[0].format.clone();
+    let mut job = egui::text::LayoutJob::default();
+    if !icon.is_empty() {
+        let mut icon_format = format.clone();
+        icon_format.font_id.family = icon_family();
+        job.append(icon, 0., icon_format);
+    }
+    if !label_job.text.is_empty() {
+        if !icon.is_empty() {
+            job.append("  ", 0., format.clone());
+        }
+        job.append(&label_job.text, 0., format);
+    }
+    job
+}
+
+fn filled(ui: &Ui, icon: &str, label: &str, fill: Color32) -> Button<'static> {
+    let text = icon_label(
+        ui,
+        icon,
+        RichText::new(label).strong().color(text_color(fill)),
+    );
+    Button::new(text).fill(fill).stroke(Stroke::NONE)
 }
 
 /// The main action in its area. Pass an empty icon for text alone, or an
 /// empty label for the icon alone.
-pub fn primary(icon: &str, label: &str) -> Button<'static> {
-    filled(icon, label, ACCENT)
+pub fn primary(ui: &Ui, icon: &str, label: &str) -> Button<'static> {
+    filled(ui, icon, label, primary_color(ui))
 }
 
 /// An action that stops or removes something.
-pub fn danger(icon: &str, label: &str) -> Button<'static> {
-    filled(icon, label, DANGER)
+pub fn danger(ui: &Ui, icon: &str, label: &str) -> Button<'static> {
+    filled(ui, icon, label, danger_color(ui))
 }
 
 /// A square button showing only an icon, framed on hover, with a tooltip.
 pub fn icon_button(ui: &mut Ui, icon: &str, tooltip: &str, enabled: bool) -> Response {
-    let button = Button::new(RichText::new(icon).size(ICON))
+    let size = control_height(ui);
+    let button = Button::new(icon_text(icon).size(text_size(ui, ICON)))
         .frame_when_inactive(false)
-        .min_size(vec2(BUTTON_HEIGHT, BUTTON_HEIGHT));
+        .min_size(vec2(size, size));
     ui.add_enabled(enabled, button)
         .on_hover_text(tooltip)
         .on_disabled_hover_text(tooltip)
@@ -191,22 +411,31 @@ pub enum Tone {
 /// A message on a tinted background with an icon, then any buttons.
 pub fn callout<R>(ui: &mut Ui, tone: Tone, text: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let visuals = ui.visuals();
+    let theme = current_theme(ui);
     let (color, glyph) = match tone {
         Tone::Success => (
-            if visuals.dark_mode {
-                Color32::from_rgb(87, 196, 110)
-            } else {
-                Color32::from_rgb(26, 127, 55)
-            },
+            theme
+                .map(|theme| color(theme.colors.green))
+                .unwrap_or_else(|| {
+                    if visuals.dark_mode {
+                        Color32::from_rgb(87, 196, 110)
+                    } else {
+                        Color32::from_rgb(26, 127, 55)
+                    }
+                }),
             icon::CHECK_CIRCLE,
         ),
         Tone::Warning => (visuals.warn_fg_color, icon::WARNING),
         Tone::Danger => (
-            if visuals.dark_mode {
-                Color32::from_rgb(255, 120, 112)
-            } else {
-                DANGER
-            },
+            theme
+                .map(|theme| color(theme.colors.red))
+                .unwrap_or_else(|| {
+                    if visuals.dark_mode {
+                        Color32::from_rgb(255, 120, 112)
+                    } else {
+                        DANGER
+                    }
+                }),
             icon::WARNING_CIRCLE,
         ),
     };
@@ -218,7 +447,7 @@ pub fn callout<R>(ui: &mut Ui, tone: Tone, text: &str, add: impl FnOnce(&mut Ui)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new(glyph).size(ICON).color(color));
+                ui.label(icon_text(glyph).size(text_size(ui, ICON)).color(color));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 8.;
                     ui.add(egui::Label::new(text).wrap());
@@ -241,36 +470,49 @@ pub fn notice(ui: &mut Ui, tone: Tone, text: &str) {
 pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
     let mut selected = None;
     let dark = ui.visuals().dark_mode;
-    let track = if dark {
-        Color32::from_white_alpha(18)
-    } else {
-        Color32::from_black_alpha(16)
-    };
-    let active = if dark {
-        Color32::from_rgb(86, 88, 96)
-    } else {
-        Color32::WHITE
-    };
+    let theme = current_theme(ui);
+    let scale = font_scale(theme);
+    let track = theme
+        .map(|theme| alpha(theme.colors.selection, 0.16))
+        .unwrap_or_else(|| {
+            if dark {
+                Color32::from_white_alpha(18)
+            } else {
+                Color32::from_black_alpha(16)
+            }
+        });
+    let active = theme
+        .map(|theme| alpha(theme.colors.selection, theme.shell.selected_fill_alpha))
+        .unwrap_or_else(|| {
+            if dark {
+                Color32::from_rgb(86, 88, 96)
+            } else {
+                Color32::WHITE
+            }
+        });
+    let selected_text = theme
+        .map(|theme| color(theme.shell.selected_color))
+        .unwrap_or_else(|| text_color(active));
     Frame::new()
         .fill(track)
         .corner_radius(11)
         .inner_margin(3)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.;
+                ui.spacing_mut().item_spacing.x = 2. * scale;
                 let modes = [
                     (Mode::Recordings, icon::WAVEFORM, "Recordings"),
                     (Mode::Notes, icon::NOTE, "Notes"),
                     (Mode::Memories, icon::BRAIN, "Memories"),
                 ];
-                let width =
-                    (ui.available_width() - 2. * (modes.len() - 1) as f32) / modes.len() as f32;
+                let width = (ui.available_width() - 2. * scale * (modes.len() - 1) as f32)
+                    / modes.len() as f32;
                 for (mode, glyph, label) in modes {
-                    let mut text = RichText::new(with_icon(glyph, label));
+                    let mut text = RichText::new(label);
                     if mode == current {
-                        text = text.strong();
+                        text = text.strong().color(selected_text);
                     }
-                    let mut button = Button::new(text)
+                    let mut button = Button::new(icon_label(ui, glyph, text))
                         .selected(mode == current)
                         .stroke(Stroke::NONE);
                     if mode == current {
@@ -278,7 +520,11 @@ pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
                     } else {
                         button = button.frame_when_inactive(false);
                     }
-                    if ui.add_sized([width, BUTTON_HEIGHT], button).clicked() && mode != current {
+                    if ui
+                        .add_sized([width, BUTTON_HEIGHT * scale], button)
+                        .clicked()
+                        && mode != current
+                    {
                         selected = Some(mode);
                     }
                 }
@@ -296,23 +542,24 @@ pub fn underline_tabs<T: PartialEq + Copy>(
     tabs: &[(T, &str, &str)],
     trailing: impl FnOnce(&mut Ui),
 ) -> bool {
-    let dark = ui.visuals().dark_mode;
+    let accent = accent_text(ui);
+    let scale = font_scale(current_theme(ui));
     let mut changed = false;
     let mut underline = None;
     let row = ui.horizontal(|ui| {
-        ui.set_min_height(BUTTON_HEIGHT);
-        ui.spacing_mut().item_spacing.x = 20.;
+        ui.set_min_height(control_height(ui));
+        ui.spacing_mut().item_spacing.x = 20. * scale;
         for &(tab, glyph, label) in tabs {
             let open = *current == tab;
-            let mut text = RichText::new(with_icon(glyph, label));
+            let mut text = RichText::new(label);
             text = if open {
-                text.strong().color(accent_text(dark))
+                text.strong().color(accent)
             } else {
                 text.color(ui.visuals().weak_text_color())
             };
             let response = ui
                 .add(
-                    egui::Label::new(text)
+                    egui::Label::new(icon_label(ui, glyph, text))
                         .sense(egui::Sense::click())
                         .selectable(false),
                 )
@@ -336,7 +583,7 @@ pub fn underline_tabs<T: PartialEq + Copy>(
         ui.visuals().widgets.noninteractive.bg_stroke,
     );
     if let Some(x) = underline {
-        painter.hline(x, y - 0.5, Stroke::new(2.0_f32, accent_text(dark)));
+        painter.hline(x, y - 0.5, Stroke::new(2.0_f32, accent));
     }
     ui.add_space(10.);
     changed
@@ -359,14 +606,14 @@ pub fn empty_state<R>(
         ui.add_space((height * 0.22).max(12.));
         match icon {
             Some(glyph) => ui.label(
-                RichText::new(glyph)
-                    .size(40.)
+                icon_text(glyph)
+                    .size(text_size(ui, 40.))
                     .color(weak.gamma_multiply(0.8)),
             ),
-            None => ui.add(egui::Spinner::new().size(32.)),
+            None => ui.add(egui::Spinner::new().size(text_size(ui, 32.))),
         };
         ui.add_space(4.);
-        ui.label(RichText::new(title).size(16.).strong());
+        ui.label(RichText::new(title).size(text_size(ui, 16.)).strong());
         if !detail.is_empty() {
             ui.add(egui::Label::new(RichText::new(detail).color(weak)).wrap());
         }
@@ -382,6 +629,113 @@ mod tests {
     use egui_commonmark::CommonMarkCache;
 
     #[test]
+    fn icons_use_a_dedicated_family_without_changing_text_metrics() {
+        let fonts = font_definitions();
+        assert_eq!(fonts.families[&icon_family()], vec!["phosphor"]);
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            assert!(
+                !fonts.families[&family]
+                    .iter()
+                    .any(|name| name == "phosphor")
+            );
+        }
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        configure_context(&ctx, None);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for (glyph, label) in [
+                    (icon::BRAIN, "Memories"),
+                    (icon::PLUS, ""),
+                    ("", "Save"),
+                    ("", ""),
+                ] {
+                    let job = with_icon(ui, glyph, label);
+                    assert_eq!(
+                        job.text,
+                        if glyph.is_empty() {
+                            label.to_owned()
+                        } else if label.is_empty() {
+                            glyph.to_owned()
+                        } else {
+                            format!("{glyph}  {label}")
+                        }
+                    );
+                    for section in &job.sections {
+                        let expected = if &job.text[section.byte_range.clone()] == glyph {
+                            icon_family()
+                        } else {
+                            FontFamily::Proportional
+                        };
+                        assert_eq!(section.format.font_id.family, expected);
+                    }
+                    let _ = ui.button(job);
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn platform_appearance_can_change_without_an_omarchy_theme() {
+        let ctx = egui::Context::default();
+        configure_context(&ctx, None);
+        ctx.set_visuals(egui::Visuals::light());
+        configure_context(&ctx, None);
+        assert!(!ctx.style().visuals.dark_mode);
+        ctx.set_visuals(egui::Visuals::dark());
+        configure_context(&ctx, None);
+        assert!(ctx.style().visuals.dark_mode);
+    }
+
+    #[test]
+    fn theme_changes_preserve_editor_state_and_restore_defaults() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::new("theme-test-editor");
+        let mut draft = "Unsaved note".to_owned();
+        let mut state = egui::text_edit::TextEditState::default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(2),
+                egui::text::CCursor::new(7),
+            )));
+        state.store(&ctx, id);
+        let mut palette = OmarchyTheme::screenshot_preview();
+        palette.shell.font_size = 16.;
+        for theme in [
+            Some(palette),
+            Some(OmarchyTheme {
+                dark: false,
+                ..palette
+            }),
+            None,
+        ] {
+            configure_context(&ctx, theme);
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let response = ui.add(egui::TextEdit::multiline(&mut draft).id(id));
+                    response.request_focus();
+                    assert_eq!(control_height(ui), theme.map_or(30., |_| 40.));
+                });
+            });
+            assert_eq!(draft, "Unsaved note");
+            assert_eq!(ctx.memory(|memory| memory.focused()), Some(id));
+            let cursor = egui::text_edit::TextEditState::load(&ctx, id)
+                .unwrap()
+                .cursor
+                .char_range()
+                .unwrap();
+            assert_eq!(cursor.primary.index, 7);
+            assert_eq!(cursor.secondary.index, 2);
+        }
+        assert_eq!(ctx.style().text_styles[&TextStyle::Body].size, BODY);
+        assert_eq!(
+            ctx.style().visuals.panel_fill,
+            Color32::from_rgb(31, 32, 35)
+        );
+    }
+
+    #[test]
     fn markdown_list_markers_align_with_first_text_row() {
         for width in [180., 550.] {
             for body in [
@@ -390,7 +744,7 @@ mod tests {
                 "1. First item with enough words to wrap onto several lines in a narrow view.\n2. Second item",
             ] {
                 let ctx = egui::Context::default();
-                ctx.style_mut(configure);
+                ctx.style_mut(|style| configure_style(style, None));
                 let output = ctx.run(egui::RawInput::default(), |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         ui.set_width(width);

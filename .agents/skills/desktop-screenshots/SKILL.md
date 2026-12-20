@@ -30,6 +30,9 @@ each fixture scene via `ViewportCommand::Screenshot`, writes PNGs, and exits:
 - `docs/public/desktop/new-note.png` — New note editor in place with destination picker, title, Markdown body, `Discard`, and `Save`
 - `docs/public/desktop/memories.png` — Memories tab with global and project-scoped memories
 
+The fixtures use a fixed synthetic Omarchy palette and bundled fonts, independent
+of the active desktop theme and system font.
+
 ## Adding or editing scenes
 
 1. Edit fixture scenes in `desktop/src/shots.rs` (entry point: `desktop/src/bin/sensei-desktop-screenshots.rs`).

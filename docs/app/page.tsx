@@ -31,8 +31,7 @@ export default function Home() {
         </h3>
         <p>
           A library of WAVs, with names, metadata, transcripts, and agent-written summaries. Capture runs
-          while you keep browsing. Recording supports macOS 15 or newer and is experimental on Linux and
-          Windows.
+          while you keep browsing. Recording supports macOS 15 or newer and is experimental on Linux.
         </p>
         <Shot
           src="/recording/library.png"
@@ -44,7 +43,7 @@ export default function Home() {
         </h3>
         <p>
           Browse a 1Password vault, pull a file or a note, and add new items. Nothing is read until you pull
-          it. macOS, Linux, and Windows.
+          it. Available on macOS and Linux.
         </p>
         <Shot
           src="/secrets/list.png"
@@ -56,7 +55,7 @@ export default function Home() {
         </h3>
         <p>
           Read and write markdown notes that stay in Notion. Sensei lists only the notes in the database
-          it manages. macOS, Linux, and Windows.
+          it manages. Available on macOS and Linux.
         </p>
         <Shot
           src="/notes/list.png"
@@ -78,6 +77,18 @@ export default function Home() {
       <section id="install">
         <h2>Install</h2>
         <p>
+          Sensei targets Apple Silicon macOS and Linux, with Omarchy as the primary Linux desktop.
+          Other Linux desktops are best effort. The CLI, terminal workspace and server also work
+          on headless Linux. The companion and TUI follow Omarchy's active theme.
+          Quick capture works through CLI actions and opt-in{" "}
+          <a href="/desktop#hyprland-bindings">Hyprland bindings</a>. The shell widget remains planned.
+        </p>
+        <p>
+          Windows support is discontinued with no final build. Existing{" "}
+          <a href={`${REPO}/releases`}>Windows downloads</a> remain available but receive no further
+          updates. Older Windows updaters may fail to find a newer download.
+        </p>
+        <p>
           Secrets requires the{" "}
           <a href="https://developer.1password.com/docs/cli/get-started/">1Password CLI</a> (<code>op</code>).
           Notes requires a Notion integration.
@@ -85,15 +96,15 @@ export default function Home() {
 
         <h3 id="install-linux">Linux</h3>
         <p>
-          For the CLI and desktop companion, open the <strong>sensei-bundle</strong> package
-          from the <a href={`${REPO}/releases/latest`}>latest release</a> in your software installer.
-          Choose DEB for Debian or Ubuntu and RPM for Fedora. Use <code>amd64</code> for x86-64
-          or <code>arm64</code> for ARM64. If the release only has archives, extract both
-          binaries from the Linux tarball into the same directory on your PATH.
+          On x86-64 or ARM64 Linux with glibc, install the CLI and desktop companion from
+          the <a href={`${REPO}/releases/latest`}>release tarball</a>. On Arch/Omarchy, you can
+          instead build the checked-in <a href={`${REPO}/tree/main/packaging/arch`}>Arch package recipe</a>.
+          It is not published to the AUR.
         </p>
         <p>
           On glibc-based Linux systems, the installer detects your architecture, verifies the
-          download and uses APT or DNF. Without either package manager it installs for your user.
+          SHA-256 checksum and installs for your user, without sudo or package-manager changes.
+          Binaries go into <code>~/.local/lib/sensei</code>, with links in <code>~/.local/bin</code>.
         </p>
         <Term lines={[
           "curl -fsSL https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh | sh",
@@ -108,15 +119,31 @@ export default function Home() {
           "curl -fsSLO https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh",
           { c: "CLI only, including the terminal workspace and server" },
           "sh install.sh --cli-only",
-          { c: "CLI and desktop companion without sudo" },
+          { c: "Compatibility alias, all tarball installs are user-local" },
           "sh install.sh --user",
-          { c: "CLI only without sudo" },
-          "sh install.sh --user --cli-only",
         ]} />
         <p>
-          For user installs, add <code>~/.local/bin</code> to PATH. To upgrade, rerun the installer
+          Add <code>~/.local/bin</code> to PATH. To upgrade, rerun the installer
           with the same options. To remove Sensei, add <code>--uninstall</code> to that command.
-          Your catalog and recordings stay in place.
+          Your catalog, recordings and catalog key stay in place. Tarball users install audio and
+          desktop runtime dependencies separately; see the <a href="/desktop#linux">desktop guide</a>.
+        </p>
+        <h3 id="linux-package-migration">Migrating Linux packages</h3>
+        <p>
+          New releases no longer produce DEB or RPM packages. Existing downloads remain available.
+          The installer refuses to install alongside a Sensei package or overwrite package-managed
+          destination files. Finish recording, save drafts, and stop the server and companion first.
+          Check which of <code>sensei-bundle</code>, <code>sensei</code> and <code>sensei-cli</code> you
+          installed, then explicitly remove only those packages with APT or DNF, without purging data.
+          Run the tarball installer as your normal user, or use the Arch recipe on Arch.
+        </p>
+        <p>
+          Keep <code>~/.config/sensei/</code>, your configured recordings directory and the existing
+          catalog key in Secret Service or <code>SENSEI_CATALOG_KEY</code>. No catalog conversion
+          or new key is needed. Run <code>hash -r</code> and <code>type -a sensei sensei-desktop</code>{" "}
+          to check for duplicate executables. Before moving from a user tarball to pacman, uninstall
+          the user copy so its launcher cannot shadow the packaged one.
+          See the <a href={`${REPO}#linux-package-migration`}>full migration guide</a>.
         </p>
 
         <h3>macOS with Homebrew</h3>
@@ -145,8 +172,7 @@ export default function Home() {
           ]}
         />
         <p>
-          Use <code>linux_amd64</code>, <code>linux_arm64</code>, or{" "}
-          <code>windows_amd64</code> (a <code>.zip</code>) for other platforms. Replace <code>0.4.0</code>{" "}
+          Use <code>linux_amd64</code> or <code>linux_arm64</code> for Linux. Replace <code>0.4.0</code>{" "}
           with the tag you want.
         </p>
 
@@ -169,8 +195,8 @@ export default function Home() {
         <p>
           Homebrew installs upgrade with Homebrew. Cargo installs rebuild the published tag. A downloaded
           binary is replaced in place after its checksum is verified. Linux user installs also
-          update the companion if present. For DEB and RPM installs, rerun the installer or open
-          the newer package.
+          update the companion if present. Arch package users rebuild the updated recipe and
+          upgrade with pacman instead. DEB/RPM users must migrate explicitly.
         </p>
         <p>
           A running server and companion move to the new version on their own. <code>sensei update</code>{" "}
