@@ -116,17 +116,48 @@ fn private_directory(dir: &Path, uid: u32) -> io::Result<()> {
     Ok(())
 }
 
-fn line(stream: &mut UnixStream, timeout: Duration) -> io::Result<String> {
-    let start = Instant::now();
-    let mut bytes = Vec::new();
+// Darwin can reject timeout socket options after peer closure while bytes remain readable.
+fn retry_until(
+    deadline: Instant,
+    mut operation: impl FnMut() -> io::Result<usize>,
+) -> io::Result<usize> {
     loop {
-        let remaining = timeout.saturating_sub(start.elapsed());
+        let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        stream.set_read_timeout(Some(remaining))?;
+        match operation() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(remaining.min(Duration::from_millis(1)));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn write_frame(stream: &mut UnixStream, mut bytes: &[u8], timeout: Duration) -> io::Result<()> {
+    stream.set_nonblocking(true)?;
+    let deadline = Instant::now() + timeout;
+    while !bytes.is_empty() {
+        let written = retry_until(deadline, || stream.write(bytes))?;
+        if written == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        bytes = &bytes[written..];
+    }
+    Ok(())
+}
+
+fn line(stream: &mut UnixStream, timeout: Duration) -> io::Result<String> {
+    stream.set_nonblocking(true)?;
+    let deadline = Instant::now() + timeout;
+    let mut bytes = Vec::new();
+    loop {
         let mut byte = [0];
-        stream.read_exact(&mut byte)?;
+        if retry_until(deadline, || stream.read(&mut byte))? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
         if byte[0] == b'\n' {
             break;
         }
@@ -140,8 +171,11 @@ fn line(stream: &mut UnixStream, timeout: Duration) -> io::Result<String> {
 
 /// Once this starts writing, an error is ambiguous. Callers must not retry it.
 pub(crate) fn request(mut stream: UnixStream, action: Action) -> io::Result<String> {
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    writeln!(stream, "v1 {}", action.name())?;
+    write_frame(
+        &mut stream,
+        format!("v1 {}\n", action.name()).as_bytes(),
+        IO_TIMEOUT,
+    )?;
     line(&mut stream, ACK_TIMEOUT)
 }
 
@@ -180,8 +214,11 @@ impl Listener {
                                 Some(action) => dispatch(action),
                                 None => "invalid",
                             };
-                            let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-                            let _ = writeln!(stream, "{response}");
+                            let _ = write_frame(
+                                &mut stream,
+                                format!("{response}\n").as_bytes(),
+                                IO_TIMEOUT,
+                            );
                         }
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                             thread::sleep(Duration::from_millis(10))
@@ -287,6 +324,54 @@ mod tests {
         assert!(request(client, Action::Record).is_err());
         worker.join().unwrap();
     }
+    #[test]
+    fn buffered_acknowledgements_survive_peer_closure() {
+        let (mut server, mut client) = UnixStream::pair().unwrap();
+        server.write_all(b"ok\n").unwrap();
+        drop(server);
+        assert_eq!(line(&mut client, IO_TIMEOUT).unwrap(), "ok");
+    }
+
+    #[test]
+    fn silent_peers_and_partial_frames_obey_the_total_read_deadline() {
+        for partial in [false, true] {
+            let (mut server, mut client) = UnixStream::pair().unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            let worker = thread::spawn(move || {
+                while !stopped.load(Ordering::Acquire) {
+                    if partial && server.write_all(b"x").is_err() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+            });
+            let start = Instant::now();
+            let result = line(&mut client, Duration::from_millis(40));
+            stop.store(true, Ordering::Release);
+            worker.join().unwrap();
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+            assert!(start.elapsed() < Duration::from_secs(1));
+        }
+    }
+
+    #[test]
+    fn a_peer_that_does_not_read_bounds_even_a_partially_delivered_write() {
+        let (mut server, mut client) = UnixStream::pair().unwrap();
+        let start = Instant::now();
+        let result = write_frame(
+            &mut client,
+            &vec![b'x'; 8 * 1024 * 1024],
+            Duration::from_millis(40),
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        let mut byte = [0];
+        server.set_nonblocking(true).unwrap();
+        assert_eq!(server.read(&mut byte).unwrap(), 1);
+        assert_eq!(byte, [b'x']);
+    }
+
     #[test]
     fn protocol_accepts_only_fixed_versioned_actions() {
         for action in [
