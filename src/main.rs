@@ -37,7 +37,10 @@ fn main() -> std::process::ExitCode {
         Some(Command::Notes(args)) => sensei::notes::run(args),
         Some(Command::Memory { command }) => command.run(),
         Some(Command::Server { command }) => command.run(),
-        Some(Command::Mcp) => sensei::mcp::run(),
+        Some(Command::Mcp { command }) => match command {
+            Some(command) => sensei::mcp::init(command),
+            None => sensei::mcp::run(),
+        },
         Some(Command::Agent { command }) => sensei::agent::run(command),
         Some(Command::Key { command }) => match command {
             KeyCommand::Export { file } => Catalog::export_key(&file)

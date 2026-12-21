@@ -66,7 +66,10 @@ pub enum Command {
     /// Keep markdown notes in Notion
     Notes(notes::NotesArgs),
     /// Serve the local memory store to an MCP client over stdio
-    Mcp,
+    Mcp {
+        #[command(subcommand)]
+        command: Option<McpCommand>,
+    },
     /// Manage the local Sensei background server
     Server {
         #[command(subcommand)]
@@ -93,6 +96,34 @@ pub enum Command {
         #[arg(long)]
         check: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum McpCommand {
+    /// Install the Sensei MCP server in project or global agent configuration
+    ///
+    /// Choose from the installed agents with a multiselect, or name them with
+    /// --agent. Choose project or global scope, or pass --scope to skip that prompt.
+    /// Supports Codex, Factory Droid, Claude Code, Kiro, Antigravity and OpenCode.
+    Init {
+        /// Choose named agents without the agent picker (repeat or comma-separate)
+        ///
+        /// Names: codex, factory, claude, kiro, antigravity, opencode.
+        #[arg(long = "agent", value_delimiter = ',', value_name = "NAME")]
+        agents: Vec<String>,
+        /// Where to add a new server (required without a terminal)
+        #[arg(long, value_enum)]
+        scope: Option<McpScope>,
+        /// Print the configuration without writing it
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum McpScope {
+    Project,
+    Global,
 }
 
 #[derive(Debug, Subcommand)]
@@ -274,6 +305,19 @@ mod tests {
             Cli::try_parse_from(["sensei", "devices"]).unwrap().command,
             Some(Command::Devices)
         ));
+        assert!(matches!(
+            Cli::try_parse_from(["sensei", "mcp"]).unwrap().command,
+            Some(Command::Mcp { command: None })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["sensei", "mcp", "init"])
+                .unwrap()
+                .command,
+            Some(Command::Mcp {
+                command: Some(McpCommand::Init { .. })
+            })
+        ));
+        assert!(Cli::try_parse_from(["sensei", "mcp", "unknown"]).is_err());
         assert!(matches!(
             Cli::try_parse_from(["sensei", "update"]).unwrap().command,
             Some(Command::Update { check: false })

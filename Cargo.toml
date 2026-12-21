@@ -1,6 +1,6 @@
 [package]
 name = "sensei"
-version = "0.19.2"
+version = "0.20.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Record audio, use files and text stored in 1Password, and keep markdown notes in Notion"
@@ -19,6 +19,7 @@ fastembed = { version = "7.8.2", default-features = false, features = ["bert-tex
 fs4 = "1"
 gethostname = "1"
 hound = "3.5"
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"

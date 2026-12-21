@@ -12,7 +12,37 @@ runs:
       run: |
         if [[ $RUNNER_OS == Linux ]]; then
           sudo apt-get update -qq
-          sudo apt-get install -y g++-aarch64-linux-gnu
+          sudo apt-get install -y g++-aarch64-linux-gnu pkg-config
+          # The ARM64 desktop links libxkbcommon. Unpack it into a private
+          # sysroot: changing the runner's apt sources or installing arm64
+          # packages would downgrade its amd64v3 toolchain.
+          . /etc/os-release
+          ports=https://ports.ubuntu.com/ubuntu-ports
+          sysroot=$RUNNER_TEMP/arm64-sysroot
+          debs=$RUNNER_TEMP/arm64-debs
+          mkdir -p "$sysroot" "$debs"
+          for pkg in libxkbcommon0 libxkbcommon-dev; do
+            found=
+            for suite in "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security" "$VERSION_CODENAME"; do
+              index=$debs/$suite.Packages
+              [[ -f $index ]] || curl -fsSL "$ports/dists/$suite/main/binary-arm64/Packages.xz" | xz -d > "$index"
+              entry=$(awk -v p="$pkg" 'BEGIN { RS = "" } $0 ~ "(^|\n)Package: " p "\n" { print; exit }' "$index")
+              [[ -n $entry ]] || continue
+              file=$(sed -n 's/^Filename: //p' <<< "$entry")
+              sum=$(sed -n 's/^SHA256: //p' <<< "$entry")
+              curl -fsSL -o "$debs/$pkg.deb" "$ports/$file"
+              echo "$sum  $debs/$pkg.deb" | sha256sum -c -
+              dpkg-deb -x "$debs/$pkg.deb" "$sysroot"
+              found=1
+              break
+            done
+            [[ -n $found ]]
+          done
+          libs=$(PKG_CONFIG_SYSROOT_DIR=$sysroot \
+            PKG_CONFIG_LIBDIR=$sysroot/usr/lib/aarch64-linux-gnu/pkgconfig:$sysroot/usr/share/pkgconfig \
+            pkg-config --libs xkbcommon)
+          [[ $libs == *"-L$sysroot/usr/lib/aarch64-linux-gnu"* ]]
+          echo "ARM64_SYSROOT=$sysroot" >> "$GITHUB_ENV"
         elif [[ $RUNNER_OS == macOS ]]; then
           command -v cmake >/dev/null || brew install cmake
         fi
