@@ -12,7 +12,8 @@ runs:
       run: |
         if [[ $RUNNER_OS == Linux ]]; then
           sudo apt-get update -qq
-          sudo apt-get install -y g++-aarch64-linux-gnu pkg-config
+          # The native desktop target links the host's xkbcommon and Wayland.
+          sudo apt-get install -y g++-aarch64-linux-gnu pkg-config libxkbcommon-dev libwayland-dev
           # The ARM64 desktop links libxkbcommon. Unpack it into a private
           # sysroot: changing the runner's apt sources or installing arm64
           # packages would downgrade its amd64v3 toolchain.
