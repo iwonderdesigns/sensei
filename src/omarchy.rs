@@ -83,8 +83,9 @@ pub fn run(command: OmarchyCommand) -> Result<()> {
             if auto && !detected() {
                 return Ok(());
             }
-            #[cfg(not(target_os = "linux"))]
-            anyhow::bail!("The Omarchy widget is only available on Linux");
+            if !cfg!(target_os = "linux") {
+                anyhow::bail!("The Omarchy widget is only available on Linux");
+            }
 
             let outcome = install()?;
             if outcome.skipped_git {
