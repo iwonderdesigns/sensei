@@ -75,6 +75,14 @@ main() {
     echo "Installed Sensei $tag. Restart any running server and companion."
 }
 
+omarchy_detected() {
+    case "${SENSEI_OMARCHY:-auto}" in
+        1|true|yes) return 0 ;;
+        0|false|no) return 1 ;;
+    esac
+    [ -d /usr/share/omarchy ] && command -v omarchy >/dev/null 2>&1
+}
+
 check_packages() {
     for package in sensei sensei-cli sensei-bundle sensei-desktop sensei-bin; do
         if { command -v dpkg-query >/dev/null &&
@@ -143,6 +151,10 @@ install_user() {
         escaped=$(printf '%s' "$root/sensei" | sed 's/[&|]/\\&/g')
         sed "s|/usr/bin/sensei|\"$escaped\"|" "$tmp/$id.desktop" > "$launcher"
         echo "Recording requires pactl and parec (libpulse on Arch, pulseaudio-utils on Debian/Fedora)."
+    fi
+    if ! $cli_only && omarchy_detected; then
+        "$root/sensei" omarchy install-plugin --auto --enable ||
+            echo "warning: could not install the Omarchy bar widget automatically" >&2
     fi
     case ":$PATH:" in
         *":$bin:"*) ;;

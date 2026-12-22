@@ -34,7 +34,29 @@ pub(crate) struct MemoryEntry {
     pub updated_at: String,
 }
 
+/// Safe aggregate for ambient surfaces that must not receive memory text.
+pub(crate) struct MemoryOverview {
+    pub count: u64,
+    pub updated_at: Option<String>,
+}
+
 impl Catalog {
+    /// Count and latest timestamp without reading memory text into the caller.
+    pub(crate) fn memory_overview(&self) -> Result<MemoryOverview> {
+        self.0
+            .query_row(
+                "SELECT COUNT(*), MAX(updated_at) FROM memory_entries",
+                [],
+                |row| {
+                    Ok(MemoryOverview {
+                        count: row.get(0)?,
+                        updated_at: row.get(1)?,
+                    })
+                },
+            )
+            .map_err(Into::into)
+    }
+
     /// Every memory with its id, newest first.
     pub(crate) fn list_memories(&self) -> Result<Vec<MemoryRow>> {
         let mut stmt = self.0.prepare(

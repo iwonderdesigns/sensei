@@ -116,6 +116,19 @@ fn desktop_bridge_limits_operations_and_probes_without_startup() {
     let status = status.unwrap();
     assert_eq!(status["state"], "idle");
     assert_eq!(status["available"], idle["available"]);
+
+    // Ambient panel reads never start the server and expose no memory text.
+    let recent = cli().args(["panel", "recent"]).output().unwrap();
+    assert!(recent.status.success());
+    let recent: serde_json::Value = serde_json::from_slice(&recent.stdout).unwrap();
+    assert_eq!(recent["recordings"], serde_json::json!([]));
+    assert_eq!(recent["memories"]["count"], 0);
+    let panel_notes = cli().args(["panel", "notes"]).output().unwrap();
+    assert!(panel_notes.status.success());
+    let panel_notes: serde_json::Value = serde_json::from_slice(&panel_notes.stdout).unwrap();
+    assert_eq!(panel_notes["configured"], false);
+    let status = String::from_utf8(cli().arg("status").output().unwrap().stdout).unwrap();
+    assert!(status.contains("stopped"), "{status}");
 }
 
 #[cfg(unix)]

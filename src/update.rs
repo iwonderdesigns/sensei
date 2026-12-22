@@ -160,6 +160,20 @@ pub fn run(check_only: bool) -> Result<()> {
             executable
         }
     };
+    // Run the new executable so the widget files match the version just
+    // installed. Older updaters do not do this; the companion's startup check
+    // covers that first upgrade.
+    #[cfg(target_os = "linux")]
+    if crate::omarchy::detected() || crate::omarchy::installed() {
+        let status = Command::new(&updated)
+            .args(["omarchy", "install-plugin", "--auto", "--enable"])
+            .status();
+        if !status.is_ok_and(|status| status.success()) {
+            eprintln!(
+                "warning: could not update the Omarchy bar widget. Run `sensei omarchy install-plugin --enable`."
+            );
+        }
+    }
     running.restart(&updated);
     Ok(())
 }

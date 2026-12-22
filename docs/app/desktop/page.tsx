@@ -158,6 +158,7 @@ export default function Desktop() {
         Unix socket, including when you set <code>SENSEI_CATALOG</code>.
       </p>
       <Term lines={[
+        "sensei companion show",
         "sensei companion toggle",
         "sensei companion note",
         "sensei companion memory",
@@ -217,6 +218,36 @@ export default function Desktop() {
         D-Bus user session. If detection fails, CLI actions still work. To disable the icon,
         quit and launch with <code>SENSEI_COMPANION_TRAY=0 sensei companion</code>.
       </p>
+      <h3 id="omarchy-widget">Optional Omarchy bar widget</h3>
+      <p>
+        The QML widget runs in Omarchy&apos;s shell and follows its font, colors, spacing, and
+        urgent recording color. Left click shows recording state and elapsed time, start/stop,
+        Add Note, Add Memory, recent recording and note metadata, memory count, and Open Sensei.
+        The full companion remains the place for search, editing, transcripts, summaries, and
+        settings. Note bodies, memory text, credentials, and recording paths stay out of the
+        shell.
+      </p>
+      <p>
+        On Omarchy, the full tarball installer installs or updates the widget automatically and
+        adds it to the right-hand bar section on first installation. The Arch package does the
+        same for the current user when the companion first starts, because <code>pacman</code> must
+        not write into home directories. <code>sensei update</code> and later companion starts
+        keep the files in sync. A CLI-only install skips the widget.
+      </p>
+      <p>
+        Installation replaces the whole plugin directory, removing stale files from
+        older versions. Existing bar placement is preserved, and a git-managed plugin with the
+        same id is not overwritten. To install or repair it explicitly:
+      </p>
+      <Term lines={["sensei omarchy install-plugin --enable"]} />
+      <p>
+        Ensure <code>sensei</code> is on the graphical session&apos;s PATH. Recent items load when
+        the panel opens; a single long-lived status process follows recording changes. Removing
+        the widget does not interrupt the server-owned recording. To hide
+        it, remove its bar entry but keep the plugin directory; the companion reinstalls a missing
+        directory and adds the entry again.
+      </p>
+
       <h3 id="hyprland-bindings">Opt-in Hyprland bindings</h3>
       <p>
         Copy the <a href={`${REPO}/blob/main/packaging/linux/hyprland-bindings.lua`}>Lua example</a>{" "}

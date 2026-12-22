@@ -70,6 +70,27 @@ enum Event {
 /// How often the companion checks whether an update replaced its executable.
 const REPLACEMENT_CHECK: Duration = Duration::from_secs(5);
 
+/// On Omarchy, install or update the optional bar widget for this user. This
+/// also covers package-managed installs, where pacman cannot write a user's
+/// shell configuration. The CLI does nothing on other desktops.
+#[cfg(target_os = "linux")]
+fn ensure_omarchy_plugin() {
+    let Ok(executable) = std::env::current_exe() else {
+        return;
+    };
+    let cli = executable.with_file_name("sensei");
+    if !cli.is_file() {
+        return;
+    }
+    thread::spawn(move || {
+        let _ = std::process::Command::new(cli)
+            .args(["omarchy", "install-plugin", "--auto", "--enable"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
+}
+
 /// Report, until this process exits, that an update replaced its executable.
 fn watch_executable(tx: Sender) {
     let Some(mut executable) = binary::Watch::current() else {
@@ -238,7 +259,11 @@ impl App {
                 // Bring to Front, which the tray enables only while the window is shown.
                 "raise" if self.visible => self.raise(ctx),
                 "raise" => {}
-                "toggle" => {
+                "show" if self.visible => {
+                    self.quick = false;
+                    self.raise(ctx);
+                }
+                "toggle" | "show" => {
                     self.quick = false;
                     self.open(ctx, self.mode);
                 }
@@ -1320,6 +1345,8 @@ impl App {
 
         tx.request(STATUS, Value::Null);
         tx.request(SERVER, Value::Null);
+        #[cfg(target_os = "linux")]
+        ensure_omarchy_plugin();
         watch_executable(tx.clone());
         Ok(app)
     }
@@ -1440,7 +1467,9 @@ mod tests {
         app.drafts[MEMORY_SLOT].body = "Unsaved memory".into();
         for (action, visible, mode) in [
             (companion_ipc::Action::Note, true, Mode::Notes),
+            (companion_ipc::Action::Show, true, Mode::Notes),
             (companion_ipc::Action::Toggle, false, Mode::Notes),
+            (companion_ipc::Action::Show, true, Mode::Notes),
             (companion_ipc::Action::Memory, true, Mode::Memories),
             (companion_ipc::Action::Toggle, false, Mode::Memories),
             (companion_ipc::Action::Note, true, Mode::Notes),
@@ -1453,6 +1482,12 @@ mod tests {
             assert_eq!(app.drafts[NOTE_SLOT].body, "Unsaved note");
             assert_eq!(app.drafts[MEMORY_SLOT].body, "Unsaved memory");
         }
+        app.quick = true;
+        let (ack, reply) = mpsc::sync_channel(1);
+        app.handle(&ctx, Event::Command(companion_ipc::Action::Show, ack));
+        assert_eq!(reply.try_recv().unwrap(), "ok");
+        assert!(app.visible);
+        assert!(!app.quick);
         app.record_control = recording_control::Control::Changing;
         let (ack, reply) = mpsc::sync_channel(1);
         app.handle(&ctx, Event::Command(companion_ipc::Action::Record, ack));

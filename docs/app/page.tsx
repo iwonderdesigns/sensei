@@ -80,8 +80,9 @@ export default function Home() {
           Sensei targets Apple Silicon macOS and Linux, with Omarchy as the primary Linux desktop.
           Other Linux desktops are best effort. The CLI, terminal workspace and server also work
           on headless Linux. The companion and TUI follow Omarchy's active theme.
-          Quick capture works through CLI actions and opt-in{" "}
-          <a href="/desktop#hyprland-bindings">Hyprland bindings</a>. The shell widget remains planned.
+          Quick capture works through CLI actions, the optional{" "}
+          <a href="/desktop#omarchy-widget">Omarchy bar widget</a>, and opt-in{" "}
+          <a href="/desktop#hyprland-bindings">Hyprland bindings</a>.
         </p>
         <p>
           Windows support is discontinued with no final build. Existing{" "}

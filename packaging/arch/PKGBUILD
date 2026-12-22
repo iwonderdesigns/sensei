@@ -1,5 +1,5 @@
 pkgname=sensei-bin
-pkgver=0.19.2
+pkgver=0.21.1
 pkgrel=1
 pkgdesc='Sensei CLI, terminal workspace, local server and desktop companion'
 arch=('x86_64' 'aarch64')
@@ -14,8 +14,8 @@ conflicts=('sensei' 'sensei-cli' 'sensei-bundle' 'sensei-desktop')
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/sensei_${pkgver}_linux_amd64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/sensei_${pkgver}_linux_arm64.tar.gz")
-sha256sums_x86_64=('069a0474d4503883a9954c2c110e1b2fbf4faf98f25dd4ea7500b09dd482d9c5')
-sha256sums_aarch64=('4ebaca5da4eb8a0e3dd75168285d64e802b638f82f69f50ce94f4f9fddfdcbdf')
+sha256sums_x86_64=('7d48dd2fd741c7c9a22195a0c8e43ed1d13a94baa1f7c2ca9c9b5a24d9f6cfc8')
+sha256sums_aarch64=('da8ca3f4c0fb0ade55b653261612f5507e94fee437ec97fd259b03651439a84a')
 
 package() {
     install -Dm755 "$srcdir/sensei" "$pkgdir/usr/bin/sensei"
@@ -25,4 +25,13 @@ package() {
     install -Dm644 "$srcdir/window.png" \
         "$pkgdir/usr/share/icons/hicolor/128x128/apps/com.iwonderdesigns.sensei.png"
     install -Dm644 "$srcdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    if [ -f "$srcdir/install-omarchy-plugin.sh" ] && [ -d "$srcdir/omarchy-plugin" ]; then
+        install -Dm755 "$srcdir/install-omarchy-plugin.sh" \
+            "$pkgdir/usr/share/sensei/install-omarchy-plugin.sh"
+        install -d "$pkgdir/usr/share/sensei/omarchy-plugin/i18n"
+        install -m644 "$srcdir/omarchy-plugin"/*.qml "$srcdir/omarchy-plugin/manifest.json" \
+            "$pkgdir/usr/share/sensei/omarchy-plugin/"
+        install -m644 "$srcdir/omarchy-plugin"/i18n/*.json \
+            "$pkgdir/usr/share/sensei/omarchy-plugin/i18n/"
+    fi
 }

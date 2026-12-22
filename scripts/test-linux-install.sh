@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 export HOME="$work/test home" XDG_DATA_HOME="$work/share" fixtures="$work/assets"
 mkdir -p "$work/bin" "$fixtures"
 export PATH="$work/bin:$PATH"
-export release=1.2.3 machine=x86_64
+export release=1.2.3 machine=x86_64 SENSEI_OMARCHY=0
 cat > "$work/bin/uname" <<'SH'
 #!/bin/sh
 case "$1" in
@@ -53,6 +53,7 @@ make_assets() {
 case "\${1:-}" in
     --version) echo "sensei $version" ;;
     companion) exec "\$(dirname "\$0")/sensei-desktop" ;;
+    omarchy) echo "\$*" >> "\$fixtures/plugin-invocations" ;;
     *) echo "headless $version" ;;
 esac
 SH
@@ -187,4 +188,15 @@ test -f "$launcher"
 test "$(cat "$HOME/.config/sensei/sensei.db")" = catalog
 test "$(cat "$HOME/recordings/keep.wav")" = recording
 test "$(cat "$HOME/catalog-key-sentinel")" = key-access
+
+# Omarchy installs and replaces the widget through the new CLI, once per run.
+rm -f "$bin/sensei" "$bin/sensei-desktop" "$launcher" "$icon"
+rm -rf "$root"
+: > "$fixtures/plugin-invocations"
+export SENSEI_OMARCHY=1
+run
+run
+grep -Fx 'omarchy install-plugin --auto --enable' "$fixtures/plugin-invocations"
+test "$(wc -l < "$fixtures/plugin-invocations")" -eq 2
+unset SENSEI_OMARCHY
 echo 'Linux installer checks passed'

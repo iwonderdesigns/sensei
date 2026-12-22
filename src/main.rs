@@ -37,6 +37,7 @@ fn main() -> std::process::ExitCode {
         Some(Command::Notes(args)) => sensei::notes::run(args),
         Some(Command::Memory { command }) => command.run(),
         Some(Command::Server { command }) => command.run(),
+        Some(Command::Omarchy { command }) => sensei::omarchy::run(command),
         Some(Command::Mcp { command }) => match command {
             Some(command) => sensei::mcp::init(command),
             None => sensei::mcp::run(),

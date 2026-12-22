@@ -25,6 +25,7 @@ const POLL: Duration = Duration::from_millis(100);
 pub fn run(command: Option<CompanionCommand>) -> Result<()> {
     let companion = Companion::open()?;
     match command.unwrap_or(CompanionCommand::Start) {
+        CompanionCommand::Show => companion.action(Action::Show),
         CompanionCommand::Toggle => companion.action(Action::Toggle),
         CompanionCommand::Note => companion.action(Action::Note),
         CompanionCommand::Memory => companion.action(Action::Memory),

@@ -16,10 +16,15 @@ mkdir -p "$srcdir"
 printf '#!/bin/sh\necho cli\n' > "$srcdir/sensei"
 printf '#!/bin/sh\necho desktop\n' > "$srcdir/sensei-desktop"
 cp packaging/linux/com.iwonderdesigns.sensei.desktop desktop/icons/window.png README.md "$srcdir"
+cp -r packaging/omarchy/plugins/iwonderdesigns.sensei "$srcdir/omarchy-plugin"
+cp scripts/install-omarchy-plugin.sh "$srcdir"
 package
 [[ $("$pkgdir/usr/bin/sensei") == cli ]]
 [[ $("$pkgdir/usr/bin/sensei-desktop") == desktop ]]
 cmp "$srcdir/com.iwonderdesigns.sensei.desktop" "$pkgdir/usr/share/applications/com.iwonderdesigns.sensei.desktop"
 cmp "$srcdir/window.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/com.iwonderdesigns.sensei.png"
-[[ $(find "$pkgdir" -type f | wc -l) == 5 ]]
+cmp "$srcdir/omarchy-plugin/manifest.json" "$pkgdir/usr/share/sensei/omarchy-plugin/manifest.json"
+cmp "$srcdir/omarchy-plugin/SenseiIcon.qml" "$pkgdir/usr/share/sensei/omarchy-plugin/SenseiIcon.qml"
+[[ -x "$pkgdir/usr/share/sensei/install-omarchy-plugin.sh" ]]
+[[ $(find "$pkgdir" -type f | wc -l) == 13 ]]
 echo 'Arch recipe checks passed'

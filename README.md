@@ -19,9 +19,10 @@ Sensei is a Rust CLI and full-screen terminal workspace with an optional [deskto
 Sensei targets macOS on Apple Silicon and Linux, with Omarchy as the primary Linux desktop.
 Other Linux desktops are best effort; headless Linux retains the CLI, TUI and server.
 Linux recording remains experimental. The companion and TUI follow the active Omarchy
-theme automatically. The companion supports tray-free CLI actions and opt-in
-[Hyprland bindings](desktop/README.md#opt-in-hyprland-bindings). The shell widget remains planned in
-[the platform roadmap](plans/omarchy-platform.md).
+theme automatically. The companion supports tray-free CLI actions, an
+[Omarchy bar widget](desktop/README.md#omarchy-bar-widget) that installs and updates
+automatically on Omarchy, and opt-in
+[Hyprland bindings](desktop/README.md#opt-in-hyprland-bindings).
 
 Windows support is discontinued, with no final Windows build. Existing
 [release downloads](https://github.com/iwonderdesigns/sensei/releases) remain available,
@@ -68,8 +69,9 @@ use sudo or install system dependencies.
 curl -fsSL https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/install.sh | sh
 ```
 
-Run `sensei companion toggle` to show or hide the companion, `sensei companion note`
-or `memory` for quick capture, and `sensei companion record` to start or stop recording.
+Run `sensei companion show` to show and raise the companion, `toggle` to show or hide
+it, `note` or `memory` for quick capture, and `sensei companion record` to start or stop
+recording.
 These commands start it on demand without a tray host. `sensei companion` starts it
 with the window closed. A StatusNotifierItem tray and its X11 shortcuts are optional;
 Wayland users can opt into desktop bindings.
@@ -1012,10 +1014,16 @@ Release tags (`vMAJOR.MINOR.PATCH`, on commits reachable from `main`) publish:
 
 Recording on Linux is experimental. New releases do not produce DEB or RPM
 packages; older downloads remain available. The Arch recipe pins a published
-release and its tarball checksums and is updated separately after publication.
+release and its tarball checksums. After publication, the release opens a pull request
+that updates it; merge that to ship the new version to Arch users.
 macOS binaries are Developer ID signed and notarized using GoReleaser and Quill,
 with a microphone entitlement. Releases
 include `checksums.txt` and update the `sensei` cask in `iwonderdesigns/homebrew-tap`.
+
+The Arch pull request needs **Allow GitHub Actions to create and approve pull requests**
+in [sensei's Actions settings](https://github.com/iwonderdesigns/sensei/settings/actions).
+If it is off, the job still pushes the `arch-<tag>` branch, then fails with a reminder;
+the published release is unaffected.
 
 Before releasing, add these repository secrets in
 [sensei's Actions settings](https://github.com/iwonderdesigns/sensei/settings/secrets/actions):

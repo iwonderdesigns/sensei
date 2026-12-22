@@ -2,6 +2,7 @@
 mod binary;
 mod desktop;
 mod http;
+mod panel;
 mod recordings;
 mod transport;
 use crate::catalog::{Catalog, knowledge};
@@ -38,6 +39,12 @@ pub enum Command {
     },
     #[command(hide = true)]
     Desktop,
+    /// Read-only data for an ambient desktop shell integration
+    #[command(hide = true)]
+    Panel {
+        #[command(subcommand)]
+        command: panel::PanelCommand,
+    },
     /// Restart the server if this PID still serves; a server runs this when
     /// it finds its executable updated.
     #[command(hide = true)]
@@ -81,6 +88,7 @@ impl Command {
                 println!("{status}");
             }
             Self::Desktop => desktop::run()?,
+            Self::Panel { command } => panel::run(&server, command)?,
             // Skip it when something else, such as `sensei update`, already
             // restarted the server.
             Self::Replace { pid } => {

@@ -23,7 +23,22 @@ pub struct Cli {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+pub enum OmarchyCommand {
+    /// Install or update the Sensei bar widget for this user
+    InstallPlugin {
+        /// Do nothing unless this is an Omarchy system
+        #[arg(long)]
+        auto: bool,
+        /// Add the widget to the bar on its first installation
+        #[arg(long)]
+        enable: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
 pub enum CompanionCommand {
+    /// Show and raise the companion, starting it if necessary
+    Show,
     /// Show or hide the companion, starting it if necessary
     Toggle,
     /// Open the quick note editor, keeping any draft
@@ -74,6 +89,11 @@ pub enum Command {
     Server {
         #[command(subcommand)]
         command: crate::server::Command,
+    },
+    /// Manage the optional Omarchy desktop integration
+    Omarchy {
+        #[command(subcommand)]
+        command: OmarchyCommand,
     },
     /// Search memories and configure agent recall
     Memory {
@@ -280,6 +300,7 @@ mod tests {
             ("restart", CompanionCommand::Restart),
             ("status", CompanionCommand::Status),
             ("install", CompanionCommand::Install),
+            ("show", CompanionCommand::Show),
             ("toggle", CompanionCommand::Toggle),
             ("note", CompanionCommand::Note),
             ("memory", CompanionCommand::Memory),
@@ -327,6 +348,28 @@ mod tests {
                 .unwrap()
                 .command,
             Some(Command::Update { check: true })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["sensei", "omarchy", "install-plugin"])
+                .unwrap()
+                .command,
+            Some(Command::Omarchy {
+                command: OmarchyCommand::InstallPlugin {
+                    auto: false,
+                    enable: false
+                }
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["sensei", "omarchy", "install-plugin", "--auto", "--enable"])
+                .unwrap()
+                .command,
+            Some(Command::Omarchy {
+                command: OmarchyCommand::InstallPlugin {
+                    auto: true,
+                    enable: true
+                }
+            })
         ));
         let cli = Cli::try_parse_from([
             "sensei",

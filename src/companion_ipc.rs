@@ -22,6 +22,7 @@ pub(crate) const ACK_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Ping,
+    Show,
     Toggle,
     Note,
     Memory,
@@ -32,6 +33,7 @@ impl Action {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Ping => "ping",
+            Self::Show => "show",
             Self::Toggle => "toggle",
             Self::Note => "note",
             Self::Memory => "memory",
@@ -41,6 +43,7 @@ impl Action {
     fn parse(line: &str) -> Option<Self> {
         [
             Self::Ping,
+            Self::Show,
             Self::Toggle,
             Self::Note,
             Self::Memory,
@@ -376,6 +379,7 @@ mod tests {
     fn protocol_accepts_only_fixed_versioned_actions() {
         for action in [
             Action::Ping,
+            Action::Show,
             Action::Toggle,
             Action::Note,
             Action::Memory,

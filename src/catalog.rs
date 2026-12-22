@@ -10,7 +10,7 @@ pub mod knowledge;
 mod memories;
 
 pub use connections::{StoredConnection, StoredConnections};
-pub(crate) use memories::{MemoryEntry, MemoryHit, MemoryVersion};
+pub(crate) use memories::{MemoryEntry, MemoryHit, MemoryOverview, MemoryVersion};
 
 const SCHEMA_VERSION: i64 = 8;
 
@@ -217,12 +217,21 @@ impl Catalog {
     }
 
     pub fn list(&self) -> Result<Vec<Recording>> {
+        self.recordings(-1)
+    }
+
+    /// The newest recordings, bounded for ambient surfaces.
+    pub fn recent(&self, limit: usize) -> Result<Vec<Recording>> {
+        self.recordings(i64::try_from(limit).unwrap_or(i64::MAX))
+    }
+
+    fn recordings(&self, limit: i64) -> Result<Vec<Recording>> {
         let mut statement = self.0.prepare(
             "SELECT id, path, recorded_at, date_basis, duration, size, source, status, name
-             FROM record_recordings ORDER BY recorded_at DESC, id DESC",
+             FROM record_recordings ORDER BY recorded_at DESC, id DESC LIMIT ?1",
         )?;
         Ok(statement
-            .query_map([], |row| {
+            .query_map([limit], |row| {
                 Ok(Recording {
                     id: row.get(0)?,
                     path: PathBuf::from(row.get::<_, String>(1)?),

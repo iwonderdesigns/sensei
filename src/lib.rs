@@ -10,6 +10,7 @@ mod console;
 pub mod mcp;
 mod memory;
 pub mod notes;
+pub mod omarchy;
 pub(crate) mod omarchy_theme;
 pub mod output;
 pub mod paths;

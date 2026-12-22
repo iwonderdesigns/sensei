@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "iwonderdesigns.sensei",
+  "name": "Sensei",
+  "version": "1.0.0",
+  "author": "I Wonder Designs",
+  "description": "Recording controls and recent Sensei activity",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Sensei",
+    "description": "Control recording and see recent activity",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

@@ -10,8 +10,8 @@ source builds and optional tray integration.
 
 macOS and Omarchy are the first-class desktop targets; other Linux desktops are
 best effort. The companion and TUI follow Omarchy's active theme. Quick capture
-is available through CLI commands and opt-in bindings below. The shell
-widget remains [planned](../plans/omarchy-platform.md).
+is available through CLI commands, the optional [Omarchy bar widget](#omarchy-bar-widget),
+and opt-in bindings below.
 Windows support is discontinued with no
 final build. Existing downloads remain available but receive no further updates;
 older Windows updaters may fail to find a newer download.
@@ -45,13 +45,14 @@ sensei companion start    # launch it unless it is already running (same as sens
 sensei companion stop     # quit it
 sensei companion restart  # quit it and launch it again
 sensei companion status   # show whether it is running, and its PID
+sensei companion show     # show and raise the window; start on demand
 sensei companion toggle   # show or hide the window; start on demand
 sensei companion note     # open the quick note editor; keep its draft
 sensei companion memory   # open the quick memory editor; keep its draft
 sensei companion record   # reconcile server state, then start or stop recording
 ```
 
-The four action commands use a private Unix socket scoped to the catalog,
+The action commands use a private Unix socket scoped to the catalog,
 including `SENSEI_CATALOG`. Concurrent cold invocations share one startup.
 Success means the event loop accepted the action, not that a note was saved or
 audio capture succeeded. Check the recording status for the result. A recording
@@ -159,6 +160,61 @@ tray icon. Without a host (or if detection fails), it runs without an icon.
 To disable the tray explicitly, quit it and start with
 `SENSEI_COMPANION_TRAY=0 sensei companion`. Native X11 shortcuts are registered
 with the tray; without it, use desktop bindings to the CLI actions.
+
+#### Omarchy bar widget
+
+The optional QML widget runs inside Omarchy's shell. Its Sensei teacher mark is painted
+with the bar's foreground and urgent recording color, so it follows theme changes without
+a separate icon or color configuration. Left click opens a compact panel:
+
+- Recording state and elapsed time, with Start/Stop Recording.
+- Add Note and Add Memory, which open the existing companion editors.
+- Recent recordings and note titles, plus a memory count and last-updated time.
+- Open Sensei, which shows and raises the full companion instead of toggling it.
+
+The full companion remains the place for search, editing, transcripts, summaries and
+settings. The widget receives only bounded metadata: note bodies, memory text, catalog
+credentials and recording paths stay out of the shell. Recent items load when the panel
+opens or refreshes. One long-lived status process avoids repeatedly launching the CLI
+while idle. Closing the shell or removing the widget does not stop a recording.
+
+On Omarchy, the full tarball installer installs or updates the widget automatically and
+adds it to the right-hand bar section on its first installation. The Arch package does
+the same for the current user when the companion first starts, since `pacman` must not
+write into home directories. `sensei update` and subsequent companion starts keep the
+widget files in sync. A `--cli-only` install skips the widget.
+
+Installation stages the new files, then swaps the whole plugin directory, so stale files
+from older versions are removed and a failed swap restores the old copy. An existing bar placement is left alone, and a git-managed plugin
+with the same id is not overwritten. To install or repair it explicitly:
+
+```sh
+sensei omarchy install-plugin --enable
+```
+
+For development from a source checkout, `task omarchy:plugin:install` or
+`sh scripts/install-omarchy-plugin.sh` still copy the working-tree files into the same
+user plugin directory.
+
+The widget lives in `~/.config/omarchy/plugins/iwonderdesigns.sensei`; Sensei never edits
+`/usr/share/omarchy`. Ensure `sensei` is on
+the graphical session's PATH, as for the optional Hyprland bindings. If the status
+process cannot start, the widget shows unknown recording status and disables unsafe
+controls.
+
+To take it off the bar, delete the `iwonderdesigns.sensei` object from the relevant
+section of `bar.layout` in `~/.config/omarchy/shell.json`. The bar hot-reloads, and later
+updates do not add the entry back. Keep the plugin directory: if it is missing, the next
+companion start treats it as a first installation and restores both the files and the bar
+entry.
+
+If you are uninstalling Sensei, remove the directory too, after the companion has quit:
+
+```sh
+rm -rf "$HOME/.config/omarchy/plugins/iwonderdesigns.sensei"
+```
+
+Removing the widget does not change the companion, catalog, recordings or server.
 
 #### Opt-in Hyprland bindings
 

@@ -187,3 +187,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: bash scripts/publish-cask.sh "$GITHUB_REF_NAME"
+
+  arch:
+    needs: release
+    # The optional fill job can be skipped when CI supplied all binaries.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    timeout-minutes: 5
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Open a pull request for the Arch recipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-arch-recipe.sh "$GITHUB_REF_NAME"

@@ -70,6 +70,17 @@ archives:
         strip_parent: true
       - src: desktop/icons/window.png
         strip_parent: true
+      - src: packaging/omarchy/plugins/iwonderdesigns.sensei/*.qml
+        dst: omarchy-plugin
+        strip_parent: true
+      - src: packaging/omarchy/plugins/iwonderdesigns.sensei/manifest.json
+        dst: omarchy-plugin
+        strip_parent: true
+      - src: packaging/omarchy/plugins/iwonderdesigns.sensei/i18n/*.json
+        dst: omarchy-plugin/i18n
+        strip_parent: true
+      - src: scripts/install-omarchy-plugin.sh
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt

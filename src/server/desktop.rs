@@ -200,7 +200,7 @@ fn summary(note: &notes::provider::Summary) -> Value {
 }
 
 /// The recording's name, or its file name.
-fn name(recording: &crate::catalog::Recording) -> String {
+pub(super) fn name(recording: &crate::catalog::Recording) -> String {
     recording.name.clone().unwrap_or_else(|| {
         recording
             .path

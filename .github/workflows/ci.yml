@@ -66,7 +66,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           cargo fmt --manifest-path desktop/Cargo.toml -- --check
-          for script in scripts/{build-candidate,package-desktop,publish-cask,release,bump-version}.sh; do bash -n "$script"; done
+          for script in scripts/{build-candidate,package-desktop,publish-cask,publish-arch-recipe,update-arch-package,release,bump-version}.sh; do bash -n "$script"; done
       - name: Validate
         env:
           HOST: ${{ steps.deps.outputs.host }}
@@ -87,6 +87,7 @@ jobs:
           goreleaser check
           sh scripts/test-linux-install.sh
           bash scripts/test-arch-package.sh
+          bash scripts/test-omarchy-plugin.sh
           bash scripts/test-release-binary.sh
 
       # Additional architectures are release-only.
