@@ -68,15 +68,15 @@ export default function RecordingPage() {
         readable without it.
       </p>
       <p>
-        On Linux, install a recent{" "}
-        <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a> build with{" "}
-        <code>whisper-cli</code> on your PATH. Download a GGML model and set{" "}
-        <code>SENSEI_WHISPER_MODEL</code> to its full path before starting Sensei. Sensei does not
-        download a model for you.
+        On Linux, press <code>t</code> on a saved recording in the terminal to set up
+        built-in Whisper. Choose Base (recommended), Small or Medium with the arrow keys.
+        Press Enter to download from Hugging Face or Esc to cancel. Sensei verifies
+        the model, remembers your choice and starts transcribing. Your audio stays
+        on your computer. To use your own whisper.cpp model, set this override:
       </p>
       <Term
         lines={[
-          'export SENSEI_WHISPER_MODEL="$HOME/models/ggml-base.bin"',
+          'export SENSEI_WHISPER_MODEL="$HOME/models/ggml-small.bin"',
         ]}
       />
       <Shot

@@ -1,7 +1,7 @@
 use super::Segment;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
@@ -44,7 +44,7 @@ fn parse(input: impl std::io::Read) -> Result<Vec<Segment>> {
     Ok(segments)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn run(path: Option<PathBuf>, update: &Mutex<Option<String>>) -> Result<Vec<Segment>> {
     let model = std::env::var_os("SENSEI_WHISPER_MODEL")
         .map(PathBuf::from)

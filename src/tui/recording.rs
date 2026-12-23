@@ -74,6 +74,12 @@ struct SummaryJob {
 }
 
 enum Modal {
+    #[cfg(target_os = "linux")]
+    Whisper {
+        id: i64,
+        path: PathBuf,
+        index: usize,
+    },
     ConfirmSummary {
         id: i64,
         title: String,
@@ -456,6 +462,11 @@ impl RecordingTab {
         } else if !path.is_file() {
             self.notify(Tone::Warning, "The recording’s WAV file is missing");
         } else {
+            #[cfg(target_os = "linux")]
+            if transcription::linux::model_path()?.is_none() {
+                self.modal = Some(Modal::Whisper { id, path, index: 0 });
+                return Ok(());
+            }
             self.transcription = Some((id, transcription::file(path)?));
             self.transcription_status = "Starting transcription…".into();
         }
@@ -638,6 +649,26 @@ impl RecordingTab {
         }
         match modal {
             Modal::Help => {}
+            #[cfg(target_os = "linux")]
+            Modal::Whisper {
+                id,
+                path,
+                mut index,
+            } => {
+                let models = transcription::linux::MODELS;
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => index = index.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => index = (index + 1).min(models.len() - 1),
+                    KeyCode::Enter => {
+                        self.transcription =
+                            Some((id, models[index].download_and_transcribe(path)?));
+                        self.transcription_status = "Starting download…".into();
+                        return Ok(());
+                    }
+                    _ => {}
+                }
+                self.modal = Some(Modal::Whisper { id, path, index });
+            }
             Modal::ConfirmSummary {
                 id,
                 title,
@@ -1146,6 +1177,42 @@ impl RecordingTab {
                 let inner = widgets::dialog(frame, area, "Keyboard shortcuts", (68, 28), None);
                 frame.render_widget(Paragraph::new(help_lines()), inner);
             }
+            #[cfg(target_os = "linux")]
+            Modal::Whisper { index, .. } => {
+                let inner =
+                    widgets::dialog(frame, area, "Set up local transcription", (60, 12), None);
+                let mut lines = vec![
+                    Line::raw("Download a Whisper model from Hugging Face."),
+                    Line::raw("Your audio stays on this computer."),
+                    Line::default(),
+                ];
+                for (i, model) in transcription::linux::MODELS.iter().enumerate() {
+                    let (mark, style) = if i == *index {
+                        ("›", theme.selected())
+                    } else {
+                        (" ", theme.base())
+                    };
+                    let description = [
+                        "Recommended",
+                        "Better accuracy",
+                        "Highest accuracy · slower",
+                    ][i];
+                    lines.push(Line::styled(
+                        format!(
+                            "{mark} {:7} {:4} MB   {description}",
+                            model.name,
+                            model.bytes.div_ceil(1_000_000)
+                        ),
+                        style,
+                    ));
+                }
+                lines.push(Line::default());
+                lines.push(Line::styled(
+                    "Enter  Download and transcribe     Esc  Cancel",
+                    theme.muted(),
+                ));
+                frame.render_widget(Paragraph::new(lines), inner);
+            }
             Modal::ConfirmSummary { agent, .. } => {
                 let destination = match agent {
                     crate::agent::Agent::Named(_) => agent.name(),
@@ -1495,6 +1562,10 @@ impl Feature for RecordingTab {
                 ],
                 vec![("esc", "close")],
             ),
+            #[cfg(target_os = "linux")]
+            Some(Modal::Whisper { .. }) => {
+                (vec![("↑↓", "model"), ("enter", "download")], vec![CANCEL])
+            }
             Some(Modal::ConfirmSummary { .. }) => (vec![("y", "summarize")], vec![CANCEL]),
             Some(Modal::Quit) => (vec![("y", "stop & quit"), ("n", "keep recording")], vec![]),
             Some(Modal::Help) => (vec![], vec![("esc", "close")]),
@@ -2258,6 +2329,28 @@ mod tests {
         assert!(snapshot(&mut tab, 100, 30).contains("Session 123 项目"));
         press(&mut tab, KeyCode::Enter);
         finish(&mut tab);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn whisper_setup_selects_and_cancels_without_starting_a_job() {
+        let (_dir, mut tab) = tab();
+        tab.modal = Some(Modal::Whisper {
+            id: 1,
+            path: "test.wav".into(),
+            index: 0,
+        });
+        let view = snapshot(&mut tab, 80, 24);
+        assert!(
+            view.contains("› Base") && view.contains("Hugging Face"),
+            "{view}"
+        );
+        press(&mut tab, KeyCode::Down);
+        assert!(snapshot(&mut tab, 80, 24).contains("› Small"));
+        press(&mut tab, KeyCode::Char('j'));
+        assert!(snapshot(&mut tab, 80, 24).contains("› Medium"));
+        press(&mut tab, KeyCode::Esc);
+        assert!(tab.modal.is_none() && tab.transcription.is_none());
     }
 
     #[test]

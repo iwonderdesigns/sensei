@@ -1,4 +1,8 @@
 [env]
 MACOSX_DEPLOYMENT_TARGET = "15.0"
+# Release binaries must run on CPUs other than the build host.
+GGML_NATIVE = "OFF"
+# Use the crate's bundled bindings when cross-compiling Linux releases.
+WHISPER_DONT_GENERATE_BINDINGS = "1"
 # libsamplerate-sys bundles a CMakeLists requiring CMake < 3.5 compatibility, which CMake 4 removed.
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"

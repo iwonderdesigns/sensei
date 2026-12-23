@@ -8,7 +8,7 @@ Sensei is a Rust CLI and full-screen terminal workspace with an optional [deskto
 
 - **[Recording](#recording)** captures system playback, microphone input, or
   both into one WAV file. Transcription runs locally with Apple Speech on macOS
-  or an optional Whisper installation on Linux.
+  or built-in Whisper on Linux.
 - **[Secrets](#secrets)** keeps files, folders, and text in 1Password, so your other
   computers can use them.
 - **[Notes](#notes)** keeps markdown notes in Notion and only shows notes in the
@@ -489,16 +489,17 @@ capture starts or a pending stop can finish.
 
 ### Transcription
 
-On Linux, install a recent [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
-build with `whisper-cli` on PATH. Download a compatible GGML model and set
-`SENSEI_WHISPER_MODEL` to its full path before starting Sensei. For example,
+On Linux, Whisper is built in. For first-time setup, select a saved WAV in
+the terminal and press `t`. Choose Base (148 MB, recommended), Small (488 MB)
+or Medium (1.53 GB) with ↑/↓. Press Enter to download from Hugging Face or
+Esc to cancel. Sensei verifies the download, remembers your choice in
+`$XDG_DATA_HOME/sensei/models` (normally `~/.local/share/sensei/models`),
+then transcribes the recording. Audio stays local. The desktop companion
+uses the same model, and subsequent transcriptions work offline.
 
-```sh
-export SENSEI_WHISPER_MODEL="$HOME/models/ggml-base.bin"
-```
-
-The CLI writes timestamped JSON to a temporary directory that Sensei removes
-after import. No model is downloaded automatically.
+For offline setup, set `SENSEI_WHISPER_MODEL` to the full path of a compatible
+whisper.cpp GGML model before starting Sensei. This overrides the saved choice.
+Sensei also recognizes `~/models/ggml-base.bin` if no model is selected.
 
 Select a saved or imported WAV and press `t` to transcribe it. When it finishes, press `t` again to open the
 timestamped transcript. Use the arrow keys or PgUp/PgDn to scroll. Press `c`

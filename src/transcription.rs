@@ -34,13 +34,19 @@ pub struct Job {
 
 impl Job {
     fn spawn(path: Option<PathBuf>, input: Option<LiveReader>) -> Result<Self> {
+        Self::worker(move |update| native::run(path, input, update))
+    }
+
+    fn worker(
+        work: impl FnOnce(&Mutex<Option<String>>) -> Result<Vec<Segment>> + Send + 'static,
+    ) -> Result<Self> {
         let (sender, result) = mpsc::channel();
         let update = Arc::new(Mutex::new(None));
         let worker_update = update.clone();
         thread::Builder::new()
             .name("sensei-speech".into())
             .spawn(move || {
-                let result = native::run(path, input, &worker_update).and_then(|segments| {
+                let result = work(&worker_update).and_then(|segments| {
                     if segments.is_empty() {
                         bail!("No speech detected");
                     }
@@ -142,7 +148,9 @@ impl Drop for Live {
     }
 }
 
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(any(test, not(any(target_os = "linux", target_os = "macos"))))]
 mod whisper;
 
 #[cfg(not(macos_transcription))]
@@ -160,7 +168,11 @@ mod native {
         _: Option<LiveReader>,
         _update: &Mutex<Option<String>>,
     ) -> Result<Vec<Segment>> {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            super::linux::run(_path, _update)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             super::whisper::run(_path, _update)
         }
