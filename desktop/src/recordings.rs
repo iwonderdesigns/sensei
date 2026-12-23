@@ -48,6 +48,13 @@ pub struct Recordings {
 }
 
 impl Recordings {
+    pub fn clear_detail(&mut self) {
+        self.confirm = None;
+        self.manage.reset();
+        self.detail = None;
+        self.detail_error = false;
+    }
+
     /// Whether a transcription, summary, rename or deletion is running.
     pub fn busy(&self) -> bool {
         !self.working.is_empty() || self.manage.busy() || self.action.is_some()
@@ -212,10 +219,7 @@ impl Recordings {
             );
         });
         if let Some(ListEvent::Select(_) | ListEvent::Delete { select: true, .. }) = event {
-            self.confirm = None;
-            self.manage.reset();
-            self.detail = None;
-            self.detail_error = false;
+            self.clear_detail();
         }
         if let Some(ListEvent::Delete { id, .. }) = &event {
             self.manage.confirm_delete(id);

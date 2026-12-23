@@ -4,6 +4,7 @@
 use super::{Server, http, runtime};
 use crate::{
     catalog::{Catalog, MemoryOverview},
+    companion_ipc::{Selection, fingerprint},
     notes,
     server::recordings::Recording,
 };
@@ -79,6 +80,7 @@ fn recent_local(catalog: &Catalog) -> Result<Value> {
     for recording in catalog.recent(RECENT_LIMIT)? {
         recordings.push(json!({
             "id": recording.id,
+            "target": Selection::Recording(recording.id).to_string(),
             "name": bounded(&super::desktop::name(&recording), TEXT_LIMIT),
             "date": bounded(&recording.recorded_at, 64),
             "duration": if recording.duration.is_finite() { recording.duration } else { 0.0 },
@@ -136,6 +138,10 @@ fn notes_value(destination: &str, mut notes: Vec<notes::provider::Summary>) -> V
         .take(RECENT_LIMIT)
         .map(|note| {
             json!({
+                "target": Selection::Note {
+                    destination: fingerprint(destination),
+                    id: fingerprint(&note.id),
+                }.to_string(),
                 "title": bounded(&note.title, TEXT_LIMIT),
                 "date": note.updated.as_ref().or(note.created.as_ref()).map(|date| date.to_rfc3339()),
             })
@@ -304,6 +310,14 @@ mod tests {
         let value = notes_value("work", notes);
         let items = value["notes"].as_array().unwrap();
         assert_eq!(items.len(), RECENT_LIMIT);
+        assert_eq!(
+            items[0]["target"],
+            Selection::Note {
+                destination: fingerprint("work"),
+                id: fingerprint("private-id-8"),
+            }
+            .to_string()
+        );
         assert!(
             items[0]["title"]
                 .as_str()

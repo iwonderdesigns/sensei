@@ -1,4 +1,4 @@
-//! Fixed, content-free commands shared by the CLI and companion.
+//! Bounded commands shared by the CLI and companion.
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -17,12 +17,64 @@ use std::{
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_FRAME: usize = 96;
 pub(crate) const ACK_TIMEOUT: Duration = Duration::from_secs(5);
+
+// Provider IDs can be file paths. Keep them out of the panel and process arguments.
+pub(crate) fn fingerprint(id: &str) -> u128 {
+    u128::from_be_bytes(Sha256::digest(id.as_bytes())[..16].try_into().unwrap())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    Recording(i64),
+    Note { destination: u128, id: u128 },
+}
+
+impl std::fmt::Display for Selection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Recording(id) => write!(f, "recording:{id}"),
+            Self::Note { destination, id } => write!(f, "note:{destination:032x}:{id:032x}"),
+        }
+    }
+}
+
+impl std::str::FromStr for Selection {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let invalid = "Invalid companion selection";
+        if let Some(id) = s.strip_prefix("recording:") {
+            return id
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .map(Self::Recording)
+                .ok_or(invalid);
+        }
+        let (destination, id) = s
+            .strip_prefix("note:")
+            .and_then(|s| s.split_once(':'))
+            .ok_or(invalid)?;
+        let parse = |part: &str| {
+            if part.len() != 32 || !part.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(invalid);
+            }
+            u128::from_str_radix(part, 16).map_err(|_| invalid)
+        };
+        Ok(Self::Note {
+            destination: parse(destination)?,
+            id: parse(id)?,
+        })
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Ping,
     Show,
+    Select(Selection),
     Toggle,
     Note,
     Memory,
@@ -34,6 +86,7 @@ impl Action {
         match self {
             Self::Ping => "ping",
             Self::Show => "show",
+            Self::Select(_) => "select",
             Self::Toggle => "toggle",
             Self::Note => "note",
             Self::Memory => "memory",
@@ -41,6 +94,9 @@ impl Action {
         }
     }
     fn parse(line: &str) -> Option<Self> {
+        if let Some(target) = line.strip_prefix("v1 select ") {
+            return target.parse().ok().map(Self::Select);
+        }
         [
             Self::Ping,
             Self::Show,
@@ -164,7 +220,7 @@ fn line(stream: &mut UnixStream, timeout: Duration) -> io::Result<String> {
         if byte[0] == b'\n' {
             break;
         }
-        if bytes.len() == 32 {
+        if bytes.len() == MAX_FRAME {
             return Err(io::ErrorKind::InvalidData.into());
         }
         bytes.push(byte[0]);
@@ -174,11 +230,11 @@ fn line(stream: &mut UnixStream, timeout: Duration) -> io::Result<String> {
 
 /// Once this starts writing, an error is ambiguous. Callers must not retry it.
 pub(crate) fn request(mut stream: UnixStream, action: Action) -> io::Result<String> {
-    write_frame(
-        &mut stream,
-        format!("v1 {}\n", action.name()).as_bytes(),
-        IO_TIMEOUT,
-    )?;
+    let frame = match action {
+        Action::Select(target) => format!("v1 select {target}\n"),
+        _ => format!("v1 {}\n", action.name()),
+    };
+    write_frame(&mut stream, frame.as_bytes(), IO_TIMEOUT)?;
     line(&mut stream, ACK_TIMEOUT)
 }
 
@@ -376,7 +432,33 @@ mod tests {
     }
 
     #[test]
-    fn protocol_accepts_only_fixed_versioned_actions() {
+    fn selections_round_trip_through_the_command_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("commands.sock");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _listener = Listener::bind(socket.clone(), move |action| {
+            tx.send(action).unwrap();
+            "ok"
+        })
+        .unwrap();
+        for target in [
+            Selection::Recording(i64::MAX),
+            Selection::Note {
+                destination: fingerprint("work"),
+                id: fingerprint("folder/file.md"),
+            },
+        ] {
+            let action = Action::Select(target);
+            assert_eq!(
+                request(UnixStream::connect(&socket).unwrap(), action).unwrap(),
+                "ok"
+            );
+            assert_eq!(rx.try_recv().unwrap(), action);
+        }
+    }
+
+    #[test]
+    fn protocol_accepts_only_valid_versioned_actions() {
         for action in [
             Action::Ping,
             Action::Show,
@@ -395,6 +477,8 @@ mod tests {
             "v2 record",
             "v1 quit",
             "v1 note extra",
+            "v1 select recording:0",
+            "v1 select note:work:private-id",
             "v1 note\nv1 record",
         ] {
             assert_eq!(Action::parse(input), None);
@@ -402,7 +486,7 @@ mod tests {
     }
     #[test]
     fn bounded_frames_reject_truncation_and_oversize() {
-        for bytes in [b"v1 note".as_slice(), &[b'x'; 34]] {
+        for bytes in [b"v1 note".as_slice(), &[b'x'; MAX_FRAME + 1]] {
             let (mut reader, mut writer) = UnixStream::pair().unwrap();
             writer.write_all(bytes).unwrap();
             drop(writer);

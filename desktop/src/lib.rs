@@ -237,8 +237,10 @@ impl App {
                 {
                     "busy"
                 } else {
-                    if action != companion_ipc::Action::Ping {
-                        self.handle(ctx, Event::Action(action.name().into()));
+                    match action {
+                        companion_ipc::Action::Select(target) => self.select_recent(ctx, target),
+                        companion_ipc::Action::Ping => {}
+                        _ => self.handle(ctx, Event::Action(action.name().into())),
                     }
                     "ok"
                 };
@@ -314,6 +316,25 @@ impl App {
             tray.window_shown(false);
         }
         ctx.send_viewport_cmd(Window::Visible(false));
+    }
+
+    fn select_recent(&mut self, ctx: &egui::Context, target: companion_ipc::Selection) {
+        self.quick = false;
+        match target {
+            companion_ipc::Selection::Recording(_) => {
+                self.recordings.clear_detail();
+                self.recordings.list.select_on_load(target);
+                self.open(ctx, Mode::Recordings);
+            }
+            companion_ipc::Selection::Note { .. } => {
+                self.adding[NOTE_SLOT] = false;
+                self.note_manage.reset();
+                self.note = None;
+                self.note_error = false;
+                self.notes.select_on_load(target);
+                self.open(ctx, Mode::Notes);
+            }
+        }
     }
 
     /// Reload a tab's list. Notes reload their destinations first.
@@ -474,7 +495,19 @@ impl App {
                     .as_ref()
                     .and_then(|v| serde_json::from_value(v["ids"].clone()).ok())
                     .unwrap_or_default();
-                if !self.ids.contains(&self.destination) {
+                if let Some(companion_ipc::Selection::Note { destination, .. }) = self.notes.pending
+                {
+                    let Some(id) = self
+                        .ids
+                        .iter()
+                        .find(|id| companion_ipc::fingerprint(id) == destination)
+                    else {
+                        self.notes.pending = None;
+                        self.notes.error = "Cannot open this note’s destination.".into();
+                        return;
+                    };
+                    self.destination.clone_from(id);
+                } else if !self.ids.contains(&self.destination) {
                     self.destination = value
                         .as_ref()
                         .and_then(|v| v["default"].as_str())
@@ -494,6 +527,11 @@ impl App {
                 self.load_notes();
             }
             NOTE_LIST => {
+                if self.notes.pending.is_some() && self.loading {
+                    // Wait for the panel's destination before resolving the note.
+                    self.notes.loading = false;
+                    return;
+                }
                 // Ignore a reply for a destination that is no longer shown.
                 if value
                     .as_ref()
@@ -788,6 +826,7 @@ impl App {
             );
         });
         if switched {
+            self.notes.pending = None;
             self.load_notes();
         }
         match event {
@@ -1457,6 +1496,66 @@ impl eframe::App for &mut App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_items_open_in_the_full_window_and_resolve_after_reload() {
+        use companion_ipc::{Action, Selection, fingerprint};
+        let ctx = egui::Context::default();
+        let mut app = App::state(ctx.clone());
+        app.recordings.list.loading = true;
+        let (ack, reply) = mpsc::sync_channel(1);
+        app.handle(
+            &ctx,
+            Event::Command(Action::Select(Selection::Recording(42)), ack),
+        );
+        assert_eq!(reply.try_recv().unwrap(), "ok");
+        assert!(app.visible);
+        assert_eq!(app.mode, Mode::Recordings);
+        assert_eq!(
+            app.recordings
+                .listed(Some(json!({"recordings": [{"id": 9}, {"id": 42}]}))),
+            Some(json!(42))
+        );
+
+        app.quick = true;
+        app.adding[NOTE_SLOT] = true;
+        app.drafts[NOTE_SLOT].body = "Draft".into();
+        app.loading = true;
+        app.destination = "home".into();
+        app.notes_for = "home".into();
+        let target = Selection::Note {
+            destination: fingerprint("work"),
+            id: fingerprint("b"),
+        };
+        app.select_recent(&ctx, target);
+        assert_eq!(app.mode, Mode::Notes);
+        assert!(!app.quick && !app.adding[NOTE_SLOT]);
+        assert_eq!(app.drafts[NOTE_SLOT].body, "Draft");
+        app.reply(
+            &ctx,
+            NOTE_LIST,
+            Some(json!({"destination":"home", "notes":[{"id":"b"}]})),
+        );
+        assert_eq!(app.notes.pending, Some(target));
+        // Simulate the destination's list already being in flight.
+        app.notes_for = "work".into();
+        app.notes.loading = true;
+        app.reply(
+            &ctx,
+            DEST,
+            Some(json!({"ids":["home","work"], "default":"home"})),
+        );
+        assert_eq!(app.destination, "work");
+        let items = vec![
+            json!({"id":"a","title":"Same"}),
+            json!({"id":"b","title":"Same"}),
+        ];
+        assert_eq!(app.notes.loaded(Some(items), ""), Some(json!("b")));
+        app.notes.select_on_load(target);
+        assert_eq!(app.notes.loaded(Some(vec![json!({"id":"a"})]), ""), None);
+        assert!(!app.notes.error.is_empty());
+    }
+
     #[test]
     fn command_acknowledgements_preserve_drafts_and_report_busy_recording() {
         let ctx = egui::Context::default();

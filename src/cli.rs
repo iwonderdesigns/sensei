@@ -39,6 +39,11 @@ pub enum OmarchyCommand {
 pub enum CompanionCommand {
     /// Show and raise the companion, starting it if necessary
     Show,
+    /// Open a recent item from the desktop panel
+    #[command(hide = true)]
+    Select {
+        target: crate::companion_ipc::Selection,
+    },
     /// Show or hide the companion, starting it if necessary
     Toggle,
     /// Open the quick note editor, keeping any draft

@@ -8,10 +8,28 @@ Item {
   property string title: ""
   property string subtitle: ""
   property string trailing: ""
+  property string target: ""
+  signal activated(string target)
   property color foreground: Commons.Color.popups.text
   readonly property color dim: Qt.darker(foreground, 1.45)
 
   implicitHeight: Math.max(Style.space(34), labels.implicitHeight + Style.space(8))
+
+  Rectangle {
+    anchors.fill: parent
+    radius: Style.space(4)
+    color: root.foreground
+    opacity: mouse.pressed ? 0.16 : mouse.containsMouse ? 0.09 : 0
+  }
+
+  MouseArea {
+    id: mouse
+    anchors.fill: parent
+    enabled: /^(recording:[1-9][0-9]{0,18}|note:[0-9a-f]{32}:[0-9a-f]{32})$/.test(root.target)
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: root.activated(root.target)
+  }
 
   Row {
     anchors.left: parent.left

@@ -1,4 +1,5 @@
 //! The list on the left and details on the right, shared by every tab.
+use super::companion_ipc::{Selection, fingerprint};
 use super::style::{self, Tone, icon};
 use eframe::egui::{self, Color32, RichText, Ui};
 use serde_json::Value;
@@ -25,9 +26,17 @@ pub struct List {
     pub error: String,
     filter: String,
     pub selected: Option<Value>,
+    pub pending: Option<Selection>,
+    reveal: bool,
 }
 
 impl List {
+    pub fn select_on_load(&mut self, target: Selection) {
+        self.filter.clear();
+        self.selected = None;
+        self.pending = Some(target);
+    }
+
     /// Mark a load as requested. Returns false while one is already running.
     pub fn start(&mut self) -> bool {
         self.requested = true;
@@ -44,6 +53,21 @@ impl List {
         };
         self.error.clear();
         self.items = items;
+        if let Some(target) = self.pending.take() {
+            self.selected = self
+                .items
+                .iter()
+                .find(|item| match target {
+                    Selection::Recording(id) => item["id"].as_i64() == Some(id),
+                    Selection::Note { id, .. } => item["id"].as_str().map(fingerprint) == Some(id),
+                })
+                .map(|item| item["id"].clone());
+            self.reveal = self.selected.is_some();
+            if self.selected.is_none() {
+                self.error = "This item is no longer available.".into();
+            }
+            return self.selected.clone();
+        }
         let kept = self
             .selected
             .as_ref()
@@ -108,6 +132,10 @@ impl List {
                 for item in self.items.iter().filter(|i| matches(i, &self.filter, keys)) {
                     let selected = !adding && self.selected.as_ref() == Some(&item["id"]);
                     let response = row(ui, item, selected);
+                    if selected && self.reveal {
+                        response.scroll_to_me(None);
+                        self.reveal = false;
+                    }
                     if response.clicked() && !selected {
                         event = Some(ListEvent::Select(item["id"].clone()));
                     }
@@ -125,6 +153,7 @@ impl List {
                 }
             });
         if let Some(ListEvent::Select(id) | ListEvent::Delete { id, .. }) = &event {
+            self.pending = None;
             self.selected = Some(id.clone());
         }
         event

@@ -167,10 +167,12 @@ BarWidget {
     else refreshLocal()
   }
 
-  function runCompanion(action) {
+  function runCompanion(action, target) {
     if (commandProcess.running) return
     popupOpen = false
-    commandProcess.command = [senseiBin, "companion", action]
+    var args = [senseiBin, "companion", action]
+    if (target) args.push(target)
+    commandProcess.command = args
     commandProcess.running = true
   }
 
@@ -323,6 +325,7 @@ BarWidget {
     onAddNote: root.runCompanion("note")
     onAddMemory: root.runCompanion("memory")
     onOpenSensei: root.runCompanion("show")
+    onOpenRecent: function(target) { root.runCompanion("select", target) }
     onRefreshRequested: root.refreshRecent()
     onShowRecordings: {
       root.activeTab = "recordings"

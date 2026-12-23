@@ -26,6 +26,7 @@ pub fn run(command: Option<CompanionCommand>) -> Result<()> {
     let companion = Companion::open()?;
     match command.unwrap_or(CompanionCommand::Start) {
         CompanionCommand::Show => companion.action(Action::Show),
+        CompanionCommand::Select { target } => companion.action(Action::Select(target)),
         CompanionCommand::Toggle => companion.action(Action::Toggle),
         CompanionCommand::Note => companion.action(Action::Note),
         CompanionCommand::Memory => companion.action(Action::Memory),

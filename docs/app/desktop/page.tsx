@@ -223,6 +223,7 @@ export default function Desktop() {
         The QML widget runs in Omarchy&apos;s shell and follows its font, colors, spacing, and
         urgent recording color. Left click shows recording state and elapsed time, start/stop,
         Add Note, Add Memory, recent recording and note metadata, memory count, and Open Sensei.
+        Click a recent recording or note to open the companion with that item selected.
         The full companion remains the place for search, editing, transcripts, summaries, and
         settings. Note bodies, memory text, credentials, and recording paths stay out of the
         shell.

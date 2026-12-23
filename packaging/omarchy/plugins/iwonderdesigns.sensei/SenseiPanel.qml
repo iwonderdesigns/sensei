@@ -29,6 +29,7 @@ PopupCard {
   signal addNote()
   signal addMemory()
   signal openSensei()
+  signal openRecent(string target)
   signal showRecordings()
   signal showNotes()
   signal showMemories()
@@ -281,6 +282,8 @@ PopupCard {
           required property var modelData
           width: parent.width
           title: modelData.name
+          target: modelData.target || ""
+          onActivated: function(target) { root.openRecent(target) }
           subtitle: root.formatDate(modelData.date)
           trailing: root.recordingMark(modelData)
           foreground: root.ink
@@ -312,6 +315,8 @@ PopupCard {
           required property var modelData
           width: parent.width
           title: modelData.title
+          target: modelData.target || ""
+          onActivated: function(target) { root.openRecent(target) }
           subtitle: root.formatDate(modelData.date)
           foreground: root.ink
         }
