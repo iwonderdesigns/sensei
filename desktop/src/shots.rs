@@ -124,6 +124,7 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
     let mut app = App {
         tx: Sender(tx, Arc::new(Mutex::new(ctx))),
         rx,
+        #[cfg(not(target_os = "linux"))]
         tray: None,
         _commands: None,
         theme: super::omarchy_theme::ThemeLoader::new(),
@@ -145,7 +146,6 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
         markdown: Default::default(),
         focus: false,
         visible: true,
-        overlay: false,
         quitting: false,
         ids: vec!["work".into(), "personal".into()],
         destination: "work".into(),
@@ -156,6 +156,7 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
         record_control: Default::default(),
         dismissed: None,
         poll: None,
+        #[cfg(not(target_os = "linux"))]
         server_checked: Some(Instant::now()),
         replacing: false,
     };

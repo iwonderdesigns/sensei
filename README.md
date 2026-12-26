@@ -72,9 +72,8 @@ curl -fsSL https://raw.githubusercontent.com/iwonderdesigns/sensei/main/scripts/
 Run `sensei companion show` to show and raise the companion, `toggle` to show or hide
 it, `note` or `memory` for quick capture, and `sensei companion record` to start or stop
 recording.
-These commands start it on demand without a tray host. `sensei companion` starts it
-with the window closed. A StatusNotifierItem tray and its X11 shortcuts are optional;
-Wayland users can opt into desktop bindings.
+On Linux, `sensei companion` opens a regular window without a tray icon.
+You can bind the CLI actions to desktop shortcuts on Wayland or X11.
 
 To choose a different installation, download the script and pass options.
 

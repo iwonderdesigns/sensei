@@ -10,24 +10,6 @@ pub(super) fn optional(tx: Sender) -> Option<Tray> {
     if std::env::var_os("SENSEI_COMPANION_TRAY").is_some_and(|v| v == "0") {
         return None;
     }
-    #[cfg(target_os = "linux")]
-    {
-        let host = std::process::Command::new("busctl")
-            .args([
-                "--user",
-                "--timeout=1s",
-                "get-property",
-                "org.kde.StatusNotifierWatcher",
-                "/StatusNotifierWatcher",
-                "org.kde.StatusNotifierWatcher",
-                "IsStatusNotifierHostRegistered",
-            ])
-            .output()
-            .is_ok_and(|p| p.status.success() && p.stdout.trim_ascii() == b"b true");
-        if !host {
-            return None;
-        }
-    }
     Tray::new(tx).ok()
 }
 
@@ -117,10 +99,6 @@ impl Tray {
         let builder = TrayIconBuilder::new().with_icon_templated(icon());
         #[cfg(not(target_os = "macos"))]
         let builder = TrayIconBuilder::new().with_icon(icon());
-        #[cfg(target_os = "linux")]
-        let builder = builder
-            .with_id("com.iwonderdesigns.sensei")
-            .with_title("Sensei");
         let icon = builder
             .with_tooltip("Sensei")
             .with_menu(Box::new(menu.clone()))
@@ -169,11 +147,21 @@ impl Tray {
         self.version.set_text(about(server));
     }
 
-    pub fn status(&mut self, label: &str, timer: &str, enabled: bool, error: Option<&str>) {
+    pub fn status(&mut self, v: &serde_json::Value) {
+        let seconds = v["seconds"].as_u64().unwrap_or_default();
+        let time = format!("● {:02}:{:02}", seconds / 60, seconds % 60);
+        let (label, timer, enabled) = match v["state"].as_str() {
+            Some("idle") if v["available"] == false => ("Recording Unavailable", "", false),
+            Some("idle") => ("Start Recording", "", true),
+            Some("starting") => ("Stop Recording", "…", true),
+            Some("recording") => ("Stop Recording", time.as_str(), true),
+            Some("finalizing") => ("Saving Recording…", "…", false),
+            _ => ("Check Recording Status", "?", true),
+        };
         if let Some(item) = self.diagnostic.take() {
             let _ = self.menu.remove(&item);
         }
-        if let Some(reason) = error {
+        if let Some(reason) = v["error"].as_str() {
             let item = MenuItem::new(reason, false, None);
             // Below the record item, which it explains.
             if self.menu.insert(&item, 3).is_ok() {
@@ -182,11 +170,6 @@ impl Tray {
         }
         self.record.set_text(label);
         self.record.set_enabled(enabled);
-        let title = if cfg!(target_os = "linux") && timer.is_empty() {
-            "Sensei"
-        } else {
-            timer
-        };
-        self.icon.set_title(Some(title));
+        self.icon.set_title(Some(timer));
     }
 }

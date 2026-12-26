@@ -14,13 +14,12 @@ mod fonts;
 mod manage;
 #[path = "../../src/omarchy_theme.rs"]
 mod omarchy_theme;
-#[cfg(target_os = "linux")]
-mod overlay;
 mod recording_control;
 mod recordings;
 #[cfg(feature = "screenshots")]
 mod shots;
 mod style;
+#[cfg(not(target_os = "linux"))]
 mod tray;
 
 use browse::{List, ListEvent};
@@ -38,6 +37,7 @@ use std::{
 };
 use style::{Tone, icon};
 
+#[cfg(not(target_os = "linux"))]
 const VERSION: &str = match option_env!("SENSEI_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
@@ -139,8 +139,10 @@ const MEMORY_LIST: &str = "/v1/memory/list";
 const STATUS: &str = "/v1/recordings/status";
 const START: &str = "/v1/recordings/start";
 const STOP: &str = "/v1/recordings/stop";
+#[cfg(not(target_os = "linux"))]
 const SERVER: &str = "/v1/status";
 
+#[cfg(any(test, not(target_os = "linux")))]
 fn server_label(value: Option<&Value>) -> String {
     match value {
         None => "Server unknown".into(),
@@ -168,6 +170,7 @@ fn first_line(text: &str) -> &str {
 struct App {
     tx: Sender,
     rx: mpsc::Receiver<Event>,
+    #[cfg(not(target_os = "linux"))]
     tray: Option<tray::Tray>,
     _commands: Option<companion_ipc::Listener>,
     theme: omarchy_theme::ThemeLoader,
@@ -193,7 +196,6 @@ struct App {
     markdown: CommonMarkCache,
     focus: bool,
     visible: bool,
-    overlay: bool,
     quitting: bool,
     ids: Vec<String>,
     destination: String,
@@ -206,12 +208,14 @@ struct App {
     /// The recording notice the user dismissed.
     dismissed: Option<String>,
     poll: Option<Instant>,
+    #[cfg(not(target_os = "linux"))]
     server_checked: Option<Instant>,
     /// Set once this companion has asked its updated executable to replace it.
     replacing: bool,
 }
 
 impl App {
+    #[cfg(not(target_os = "linux"))]
     fn check_server(&mut self, throttle: bool) {
         if throttle
             && self
@@ -276,6 +280,7 @@ impl App {
                 }
                 "record" => self.record("both"),
                 "system" => self.record("system"),
+                #[cfg(not(target_os = "linux"))]
                 "server-version" => self.check_server(true),
                 _ => {}
             },
@@ -312,6 +317,7 @@ impl App {
     fn hide(&mut self, ctx: &egui::Context) {
         self.visible = false;
         self.quick = false;
+        #[cfg(not(target_os = "linux"))]
         if let Some(tray) = &self.tray {
             tray.window_shown(false);
         }
@@ -395,6 +401,7 @@ impl App {
         self.mode = mode;
         self.focus = true;
         self.visible = true;
+        #[cfg(not(target_os = "linux"))]
         if let Some(tray) = &self.tray {
             tray.window_shown(true);
         }
@@ -427,18 +434,9 @@ impl App {
         {
             self.tx.request(recordings::LIST, Value::Null);
         }
-        let seconds = v["seconds"].as_u64().unwrap_or_default();
-        let time = format!("● {:02}:{:02}", seconds / 60, seconds % 60);
-        let (label, timer, enabled) = match v["state"].as_str() {
-            Some("idle") if v["available"] == false => ("Recording Unavailable", "", false),
-            Some("idle") => ("Start Recording", "", true),
-            Some("starting") => ("Stop Recording", "…", true),
-            Some("recording") => ("Stop Recording", time.as_str(), true),
-            Some("finalizing") => ("Saving Recording…", "…", false),
-            _ => ("Check Recording Status", "?", true),
-        };
+        #[cfg(not(target_os = "linux"))]
         if let Some(tray) = &mut self.tray {
-            tray.status(label, timer, enabled, v["error"].as_str());
+            tray.status(&v);
         }
         if v["state"] != "idle" {
             self.poll = Some(Instant::now() + Duration::from_secs(if v.is_null() { 5 } else { 1 }));
@@ -448,10 +446,12 @@ impl App {
     }
     fn reply(&mut self, ctx: &egui::Context, path: &str, value: Option<Value>) {
         // These operations start the server, so its version may have changed.
+        #[cfg(not(target_os = "linux"))]
         if matches!(path, NOTE | MEMORY | START | STOP) {
             self.check_server(false);
         }
         match path {
+            #[cfg(not(target_os = "linux"))]
             SERVER => {
                 if let Some(tray) = &self.tray {
                     tray.server_version(&server_label(value.as_ref()));
@@ -1084,7 +1084,6 @@ impl eframe::App for App {
 impl App {
     fn update_ui(&mut self, ctx: &egui::Context) {
         // eframe delivers Window::Close as a close request on a later frame.
-        // Linux returns to the tray loop when the editor closes.
         if self.quitting {
             return;
         }
@@ -1095,9 +1094,16 @@ impl App {
             }
         }
         if ctx.input(|i| i.viewport().close_requested()) {
+            #[cfg(target_os = "linux")]
+            {
+                self.quitting = true;
+                return;
+            }
             #[cfg(not(target_os = "linux"))]
-            ctx.send_viewport_cmd(Window::CancelClose);
-            self.hide(ctx);
+            {
+                ctx.send_viewport_cmd(Window::CancelClose);
+                self.hide(ctx);
+            }
         }
         if let Some(next) = self.poll {
             if Instant::now() >= next {
@@ -1114,8 +1120,7 @@ impl App {
             self.hide(ctx);
             return;
         }
-        // Layer-shell owns stacking independently of normal window levels.
-        if !self.overlay && self.level != Some(self.quick) {
+        if self.level != Some(self.quick) {
             self.level = Some(self.quick);
             ctx.send_viewport_cmd(Window::WindowLevel(if self.quick {
                 egui::WindowLevel::AlwaysOnTop
@@ -1202,16 +1207,6 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.overlay {
-                            if ui
-                                .button(style::icon_text(icon::X))
-                                .on_hover_text("Hide companion (Esc)")
-                                .clicked()
-                            {
-                                self.hide(ctx);
-                            }
-                            ui.add_space(8.);
-                        }
                         record = self.record_control(ui);
                         ui.add_space(12.);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1279,9 +1274,17 @@ fn instance_lock() -> std::io::Result<Instance> {
 }
 
 pub fn run() -> eframe::Result {
+    #[cfg(target_os = "linux")]
+    let background = std::env::args_os().any(|arg| arg == "--background");
     let _instance = match instance_lock() {
         Ok(instance) => instance,
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            #[cfg(target_os = "linux")]
+            if !background {
+                show_running().map_err(|e| eframe::Error::AppCreation(Box::new(e)))?;
+            }
+            return Ok(());
+        }
         Err(e) => return Err(eframe::Error::AppCreation(Box::new(e))),
     };
     let options = eframe::NativeOptions {
@@ -1292,7 +1295,7 @@ pub fn run() -> eframe::Result {
             )
             .with_inner_size(SIZE)
             .with_min_inner_size(MIN_SIZE)
-            .with_active(false),
+            .with_active(cfg!(target_os = "linux")),
         centered: true,
         ..Default::default()
     };
@@ -1316,11 +1319,7 @@ pub fn run() -> eframe::Result {
         options
     };
     #[cfg(target_os = "linux")]
-    return if overlay::run().map_err(eframe::Error::AppCreation)? {
-        Ok(())
-    } else {
-        run_tray(options)
-    };
+    return run_linux(options, background);
 
     #[cfg(not(target_os = "linux"))]
     eframe::run_native(
@@ -1366,9 +1365,13 @@ impl App {
     fn new(ctx: egui::Context) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let mut app = Self::state(ctx);
         let tx = app.tx.clone();
-        app.tray = tray::optional(tx.clone());
-        if let Some(tray) = &app.tray {
-            tray.window_shown(false);
+        #[cfg(not(target_os = "linux"))]
+        {
+            app.tray = tray::optional(tx.clone());
+            if let Some(tray) = &app.tray {
+                tray.window_shown(false);
+            }
+            tx.request(SERVER, Value::Null);
         }
         let commands = tx.clone();
         app._commands = Some(companion_ipc::Listener::bind(
@@ -1383,7 +1386,6 @@ impl App {
         )?);
 
         tx.request(STATUS, Value::Null);
-        tx.request(SERVER, Value::Null);
         #[cfg(target_os = "linux")]
         ensure_omarchy_plugin();
         watch_executable(tx.clone());
@@ -1396,6 +1398,7 @@ impl App {
         App {
             tx,
             rx,
+            #[cfg(not(target_os = "linux"))]
             tray: None,
             _commands: None,
             theme: omarchy_theme::ThemeLoader::new(),
@@ -1417,7 +1420,6 @@ impl App {
             markdown: Default::default(),
             focus: true,
             visible: false,
-            overlay: false,
             quitting: false,
             ids: vec![],
             destination: String::new(),
@@ -1428,18 +1430,31 @@ impl App {
             record_control: Default::default(),
             dismissed: None,
             poll: None,
+            #[cfg(not(target_os = "linux"))]
             server_checked: Some(Instant::now()),
             replacing: false,
         }
     }
 }
 
-// Wayland cannot hide a mapped winit window. Keep the tray and drafts alive
-// between editor sessions, and only run the native window loop on demand.
 #[cfg(target_os = "linux")]
-fn run_tray(options: eframe::NativeOptions) -> eframe::Result {
+fn show_running() -> std::io::Result<()> {
+    let endpoint = companion_ipc::Paths::discover()?.endpoint()?;
+    let stream = std::os::unix::net::UnixStream::connect(endpoint)?;
+    companion_ipc::request(stream, companion_ipc::Action::Show)?;
+    Ok(())
+}
+
+// Wayland cannot hide a mapped winit window. Esc and toggle end the native
+// window loop but keep drafts and the command listener alive until reopened.
+#[cfg(target_os = "linux")]
+fn run_linux(mut options: eframe::NativeOptions, background: bool) -> eframe::Result {
+    options.viewport = options.viewport.with_app_id("com.iwonderdesigns.sensei");
     let idle = egui::Context::default();
     let mut app = App::new(idle.clone()).map_err(eframe::Error::AppCreation)?;
+    if !background {
+        app.tx.send(Event::Action("show".into()));
+    }
     while !app.quitting {
         let event = if let Some(next) = app.poll {
             match app
@@ -1471,9 +1486,6 @@ fn run_tray(options: eframe::NativeOptions) -> eframe::Result {
             )?;
             *app.tx.1.lock().unwrap() = idle.clone();
             app.visible = false;
-            if let Some(tray) = &app.tray {
-                tray.window_shown(false);
-            }
             app.level = None;
         }
     }
@@ -1496,6 +1508,27 @@ impl eframe::App for &mut App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn native_close_quits_but_toggle_keeps_the_companion_running() {
+        let ctx = egui::Context::default();
+        let mut app = App::state(ctx.clone());
+        app.visible = true;
+        app.handle(&ctx, Event::Action("toggle".into()));
+        assert!(!app.visible && !app.quitting);
+
+        app.visible = true;
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .events
+            .push(egui::ViewportEvent::Close);
+        let _ = ctx.run(input, |ctx| app.update_ui(ctx));
+        assert!(app.quitting);
+    }
 
     #[test]
     fn recent_items_open_in_the_full_window_and_resolve_after_reload() {

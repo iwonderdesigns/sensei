@@ -52,7 +52,7 @@ pub enum CompanionCommand {
     Memory,
     /// Reconcile server state, then start or stop recording
     Record,
-    /// Launch the companion unless it is already running (the default)
+    /// Launch the companion in the background unless it is already running
     Start,
     /// Quit the running companion
     Stop,
@@ -72,7 +72,7 @@ pub enum CompanionCommand {
 pub enum Command {
     /// Open the full-screen Sensei workspace
     Tui,
-    /// Control the desktop companion, with or without a system tray
+    /// Control the desktop companion (opens the window by default on Linux)
     Companion {
         #[command(subcommand)]
         command: Option<CompanionCommand>,

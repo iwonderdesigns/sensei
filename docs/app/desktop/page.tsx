@@ -6,7 +6,7 @@ export default function Desktop() {
   return (
     <Shell current="desktop" title="Desktop companion">
       <p>
-        The desktop companion runs with an optional menu bar or system tray icon so you can browse recordings,
+        The desktop companion lets you browse recordings,
         notes, and memories, transcribe and summarize audio, capture quick notes and memories, and
         control recordings without opening a terminal.
       </p>
@@ -112,9 +112,9 @@ export default function Desktop() {
       </p>
       <Term lines={["sensei server recording", "sensei server recording --stop"]} />
 
-      <h2 id="tray">Menu bar and system tray</h2>
+      <h2 id="tray">macOS menu bar</h2>
       <p>
-        Click the Teacher icon in the menu bar (or right-click it in the system tray) to open the
+        Click the Teacher icon in the menu bar to open the
         menu: <strong>Show Companion</strong> / <strong>Hide Companion</strong>,{" "}
         <strong>Bring to Front</strong> (enabled while the window is open),{" "}
         <strong>Start Recording</strong> / <strong>Stop Recording</strong>,{" "}
@@ -133,14 +133,13 @@ export default function Desktop() {
 
       <h2 id="shortcuts">Keyboard shortcuts</h2>
       <p>
-        Registered global shortcuts appear right-aligned in the tray menu as native accelerators. On
-        Linux, native global shortcuts require X11 and the tray; on Wayland or without
-        a tray, bind the CLI actions in your desktop.
+        On macOS, global shortcuts appear in the menu. On Linux, bind the CLI actions
+        below in your desktop settings.
       </p>
       <Keys rows={[
-        ["⌘⌥N / Ctrl+Alt+N", "Open Add Note"],
-        ["⌘⌥M / Ctrl+Alt+M", "Open Add Memory"],
-        ["⌘⌥R / Ctrl+Alt+R", "Start microphone and system audio capture or stop the current recording"],
+        ["⌘⌥N", "Open Add Note"],
+        ["⌘⌥M", "Open Add Memory"],
+        ["⌘⌥R", "Start microphone and system audio capture or stop the current recording"],
         ["⌘ Enter / Ctrl+Enter", "Save the current draft"],
         ["Esc", "Hide the window and keep any draft until you quit"],
       ]} />
@@ -174,7 +173,7 @@ export default function Desktop() {
       </p>
       <p>
         Manage the running companion from the CLI on any platform. <code>sensei companion</code> on
-        its own is the same as <code>start</code>. After an update, the companion notices its replaced
+        its own runs <code>show</code> on Linux and <code>start</code> on macOS. After an update, the companion notices its replaced
         executable and restarts itself once its window is closed, no request is running, and no draft
         holds text. Recordings continue in the server uninterrupted.
       </p>
@@ -200,7 +199,7 @@ export default function Desktop() {
       <h2 id="linux">Install on Linux</h2>
       <p>
         Follow the <a href="/#install-linux">Linux installation guide</a> to install the bundle.
-        Open Sensei from the application menu or launch the tray companion from a terminal.
+        Open Sensei from the application menu or launch the companion from a terminal.
       </p>
       <p>
         The Arch recipe declares the companion&apos;s runtime dependencies. With a portable
@@ -212,11 +211,9 @@ export default function Desktop() {
       </p>
       <Term lines={["sensei companion"]} />
       <p>
-        The window starts closed. Use <code>sensei companion toggle</code>,{" "}
-        <code>note</code>, or <code>memory</code> to open it. A tray is optional. On Linux,
-        the icon is enabled when <code>busctl</code> detects a StatusNotifierItem host in the same
-        D-Bus user session. If detection fails, CLI actions still work. To disable the icon,
-        quit and launch with <code>SENSEI_COMPANION_TRAY=0 sensei companion</code>.
+        On Wayland and X11, Sensei opens a regular window without a tray icon.
+        Closing the window quits the companion. Press <kbd>Esc</kbd> or run{" "}
+        <code>sensei companion toggle</code> to hide it and keep drafts in memory.
       </p>
       <h3 id="omarchy-widget">Optional Omarchy bar widget</h3>
       <p>
@@ -266,15 +263,6 @@ export default function Desktop() {
         <code>libpulse</code>. Tarball users install audio tools separately:{" "}
         <code>libpulse</code> on Arch/Omarchy, or <code>pulseaudio-utils</code> on Debian,
         Ubuntu and Fedora. Restart the server and companion after installing them.
-      </p>
-      <p>
-        On Wayland desktops with layer-shell support, including Hyprland and Sway, the companion
-        opens as a centered overlay above applications instead of a tiled window or taskbar entry.
-        It takes keyboard focus while shown. Press <kbd>Esc</kbd>, click the close button at the top
-        right, or choose <strong>Hide Companion</strong> to dismiss it without losing drafts or
-        background work. X11 and desktops without layer-shell, including GNOME, use a normal window.
-        To force that fallback, quit the companion and launch it with{" "}
-        <code>SENSEI_COMPANION_WINDOW=1 sensei companion</code>.
       </p>
 
       <h2 id="windows">Windows support discontinued</h2>

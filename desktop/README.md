@@ -6,7 +6,7 @@ On Linux, the [Linux installer](../README.md#install-on-linux) adds the companio
 
 For manual installs on Linux, extract both executables from a [release archive](https://github.com/iwonderdesigns/sensei/releases)
 newer than v0.12.0. Keep them together and run `./sensei companion`. See [Linux](#linux) for
-source builds and optional tray integration.
+source builds and desktop bindings.
 
 macOS and Omarchy are the first-class desktop targets; other Linux desktops are
 best effort. The companion and TUI follow Omarchy's active theme. Quick capture
@@ -41,7 +41,7 @@ With the updated CLI on your PATH, run `sensei companion` from any directory. On
 Manage the running companion from the CLI:
 
 ```sh
-sensei companion start    # launch it unless it is already running (same as sensei companion)
+sensei companion start    # start in the background unless already running
 sensei companion stop     # quit it
 sensei companion restart  # quit it and launch it again
 sensei companion status   # show whether it is running, and its PID
@@ -63,15 +63,15 @@ explicit `sensei companion restart` before it accepts these commands.
 
 After an update the companion restarts itself, once its window is closed, no request is running and no draft holds text. Recordings run in the server, so a restart never interrupts one.
 
-When enabled, the app appears in the menu bar or system tray as a bearded teacher in a wide hat. On macOS it bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
+On macOS, the app appears in the menu bar as a bearded teacher in a wide hat and bundles a matching copy of the CLI. If an older server is running, finish any recordings and restart it with the matching CLI using `sensei server restart`. The companion uses your existing catalog and configured note connections. Run `sensei notes setup` to add a destination.
 
 The tray menu offers **Show Companion** / **Hide Companion**, **Bring to Front** (enabled while the window is open), **Start Recording** / **Stop Recording**, **Add Memory**, **Add Note**, **Quit Sensei Companion**, and the companion and server versions at the bottom. Clicking the icon opens the menu; use **Bring to Front** to raise an open window above other apps. Registered global shortcuts appear right-aligned in the menu as native accelerators.
 
-| Action | macOS | Linux (X11) |
+| Action | macOS | Linux |
 | --- | --- | --- |
-| Add Note | ⌘⌥N | Ctrl+Alt+N |
-| Add Memory | ⌘⌥M | Ctrl+Alt+M |
-| Start or stop microphone and system recording | ⌘⌥R | Ctrl+Alt+R |
+| Add Note | ⌘⌥N | `sensei companion note` |
+| Add Memory | ⌘⌥M | `sensei companion memory` |
+| Start or stop microphone and system recording | ⌘⌥R | `sensei companion record` |
 | Save | ⌘ Enter | Ctrl+Enter |
 | Hide and keep the draft | Esc | Esc |
 
@@ -145,21 +145,17 @@ Keep both executables together and launch the companion with `target/debug/sense
 With [Task](https://taskfile.dev/) installed, `task desktop:dev:linux`
 runs these builds and launches the companion in one step.
 
-Use the CLI actions, optional tray menu, or X11 global shortcuts (`Ctrl+Alt+N`, `Ctrl+Alt+M`, `Ctrl+Alt+R`) to add notes and memories or start and stop recording. Linux needs PulseAudio or PipeWire-Pulse
+Open Sensei from the application menu or run `sensei companion`. On Wayland and
+X11 it opens a regular window without a tray icon. Closing the window quits
+the companion. Press **Esc** or run `sensei companion toggle` to hide it and
+keep drafts in memory. Bind the CLI actions in your desktop for global shortcuts.
+
+Linux needs PulseAudio or PipeWire-Pulse
 with `pactl` and `parec` on PATH (`libpulse` on Arch, `pulseaudio-utils` on
 Debian/Ubuntu/Fedora). The Arch package declares these runtime dependencies;
 tarball users install them separately. Restart the server and companion after installing
-the tools. Linux uses the StatusNotifierItem tray backend and requires X11 for
-global shortcuts. See [recording requirements](../README.md#requirements)
+the tools. See [recording requirements](../README.md#requirements)
 and [saved-file transcription](../README.md#transcription).
-
-On Linux the companion starts with its window closed. Use `sensei companion toggle`,
-`note` or `memory` to open it without a tray. When `busctl` detects a registered
-StatusNotifierItem host in the same D-Bus user session, the companion also adds a
-tray icon. Without a host (or if detection fails), it runs without an icon.
-To disable the tray explicitly, quit it and start with
-`SENSEI_COMPANION_TRAY=0 sensei companion`. Native X11 shortcuts are registered
-with the tray; without it, use desktop bindings to the CLI actions.
 
 #### Omarchy bar widget
 
@@ -236,14 +232,3 @@ Hyprland `.conf` configurations, use the
 file instead. Do not use both examples. Run `hyprctl reload` and
 `hyprctl configerrors` after applying bindings. Remove those lines to undo them.
 Nothing installs these bindings or changes your desktop configuration automatically.
-
-On Wayland desktops with layer-shell support (including Hyprland and Sway), the
-companion opens as a centered overlay above applications, not as a tiled window
-or a taskbar entry. It takes keyboard focus while shown. Press **Esc**, click the
-**×** button at the top right, or choose **Hide Companion** to dismiss it. Drafts
-and background work stay in memory, and the tray remains available. Quick captures
-also dismiss the overlay after saving or discarding.
-
-On X11 and desktops without layer-shell (including GNOME), the companion uses a
-normal window. To explicitly use that fallback on a supported desktop, quit the
-companion and launch `SENSEI_COMPANION_WINDOW=1 sensei companion`.

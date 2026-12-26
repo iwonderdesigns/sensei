@@ -8,14 +8,11 @@ publish = false
 [dependencies]
 eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 egui_commonmark = { version = "0.22", default-features = false, features = ["pulldown_cmark"] }
-tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 dirs = "6"
 toml = "0.9"
-global-hotkey = "0.11"
 serde_json = "1"
 sha2 = "0.10"
 libc = "0.2"
-winit = "0.30"
 egui-phosphor = "0.11"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 
@@ -36,16 +33,13 @@ required-features = ["screenshots"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ab_glyph = "0.2"
-arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
-smithay-client-toolkit = "0.20"
-wayland-client = { version = "0.31", features = ["system"] }
-egui-wgpu = { version = "0.33.3", default-features = false }
-wgpu = { version = "27", default-features = false, features = ["std", "vulkan", "gles", "wgsl"] }
-pollster = "0.4"
-raw-window-handle = "0.6"
-cursor-icon = "1"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tray-icon = { version = "0.28", default-features = false }
+global-hotkey = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+winit = "0.30"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSToolbar", "NSView", "NSWindow"] }
 raw-window-handle = "0.6"

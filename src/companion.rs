@@ -24,7 +24,12 @@ const POLL: Duration = Duration::from_millis(100);
 
 pub fn run(command: Option<CompanionCommand>) -> Result<()> {
     let companion = Companion::open()?;
-    match command.unwrap_or(CompanionCommand::Start) {
+    let default = if cfg!(target_os = "linux") {
+        CompanionCommand::Show
+    } else {
+        CompanionCommand::Start
+    };
+    match command.unwrap_or(default) {
         CompanionCommand::Show => companion.action(Action::Show),
         CompanionCommand::Select { target } => companion.action(Action::Select(target)),
         CompanionCommand::Toggle => companion.action(Action::Toggle),
@@ -278,6 +283,10 @@ fn launch(catalog: &std::path::Path) -> Result<std::process::Child> {
         );
     }
     let mut command = Command::new(desktop);
+    // Wait for the requested action so a cold toggle opens the window and
+    // recording controls can run without opening one.
+    #[cfg(target_os = "linux")]
+    command.arg("--background");
     command.env("SENSEI_CATALOG", catalog);
     #[cfg(unix)]
     {

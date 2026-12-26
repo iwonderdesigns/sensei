@@ -16,8 +16,7 @@ makepkg -si
 This installs `/usr/bin/sensei`, `/usr/bin/sensei-desktop`, the application
 launcher and icon. Dependencies include `libpulse` (for `pactl` and `parec`),
 `libx11`, `libxkbcommon`, `libglvnd`, and CA certificates. Recording still needs
-a running PulseAudio or PipeWire-Pulse session. The desktop needs a tray host;
-headless CLI use does not. Secret Service can come from an existing keyring
+a running PulseAudio or PipeWire-Pulse session. Secret Service can come from an existing keyring
 instead of the optional GNOME Keyring package.
 
 On Omarchy, the companion installs or updates the optional bar widget for the

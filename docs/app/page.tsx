@@ -7,7 +7,7 @@ export default function Home() {
         <div>
           <h1>Sensei</h1>
           <p>Record audio, keep notes, and give your agents a memory.
-            Work from the terminal or the desktop companion in your menu bar or system tray.</p>
+            Work from the terminal or the desktop companion.</p>
           <div className="actions">
             <a href="#install">Install Sensei</a>
             <a href="/desktop">Desktop companion</a>
@@ -113,7 +113,7 @@ export default function Home() {
         ]} />
         <p>
           Open Sensei from the application menu or run <code>sensei companion</code>.
-          See the <a href="/desktop#linux">desktop guide</a> for tray and audio requirements.
+          See the <a href="/desktop#linux">desktop guide</a> for setup and audio requirements.
         </p>
         <p>For a custom install, download the script and choose one of these options.</p>
         <Term lines={[
