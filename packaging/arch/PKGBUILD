@@ -1,5 +1,5 @@
 pkgname=sensei-bin
-pkgver=0.22.0
+pkgver=0.23.1
 pkgrel=1
 pkgdesc='Sensei CLI, terminal workspace, local server and desktop companion'
 arch=('x86_64' 'aarch64')
@@ -14,8 +14,8 @@ conflicts=('sensei' 'sensei-cli' 'sensei-bundle' 'sensei-desktop')
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/sensei_${pkgver}_linux_amd64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/sensei_${pkgver}_linux_arm64.tar.gz")
-sha256sums_x86_64=('4bbc7d8930651495b7201aea17c130161b85555e90996c02a3651bf74c3626bc')
-sha256sums_aarch64=('9fd6ef284d3c7d6765053933ac2017ebc92d7c1fe525b3d4348e396b7bf6f122')
+sha256sums_x86_64=('3ebb18e2caf7927314e005607fbfd8eb8980b436ee7828792435a14f16333394')
+sha256sums_aarch64=('c2d51f7195b206ada44a1fe39da43240d8f0e0131bb5bd2bd4f269fa8677bbbd')
 
 package() {
     install -Dm755 "$srcdir/sensei" "$pkgdir/usr/bin/sensei"
