@@ -43,6 +43,14 @@ use theme::theme;
 
 const MIN_WIDTH: u16 = 60;
 const MIN_HEIGHT: u16 = 16;
+/// How long to wait for input before ticking features again.
+const INPUT_WAIT: Duration = Duration::from_millis(100);
+/// How long crossterm may wait. On Unix the wait happens in `terminal_hung_up`.
+const EVENT_POLL: Duration = if cfg!(unix) {
+    Duration::ZERO
+} else {
+    INPUT_WAIT
+};
 
 struct TerminalGuard;
 impl Drop for TerminalGuard {
@@ -241,20 +249,91 @@ fn run_on(
     let _ = execute!(io::stdout(), EnableBracketedPaste);
     let _ = execute!(io::stdout(), EnableMouseCapture);
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let mut hung_up = false;
+    let mut wait = INPUT_WAIT;
     loop {
         workspace.tick()?;
-        if shutdown.swap(false, Ordering::Relaxed) {
+        if shutdown.swap(false, Ordering::Relaxed) || hung_up {
             workspace.shutdown();
         }
         if workspace.exit {
             break;
         }
-        terminal.draw(|frame| draw(frame, &mut workspace))?;
-        if event::poll(Duration::from_millis(100))? {
+        if hung_up {
+            // Nobody can see or answer anything; only let running work finish.
+            std::thread::sleep(INPUT_WAIT);
+            continue;
+        }
+        if let Err(error) = terminal.draw(|frame| draw(frame, &mut workspace)) {
+            hung_up = terminal_hung_up(Duration::ZERO);
+            if hung_up {
+                continue;
+            }
+            return Err(error.into());
+        }
+        // Crossterm never returns from reading a closed terminal, so wait here
+        // and only let it read while the terminal is still open.
+        hung_up = terminal_hung_up(wait);
+        wait = INPUT_WAIT;
+        if !hung_up && event::poll(EVENT_POLL)? {
             workspace.event(event::read()?)?;
+            // Crossterm may have buffered more events from the same read.
+            wait = Duration::ZERO;
         }
     }
     Ok(())
+}
+
+/// Wait up to `timeout` for input, and report whether the terminal was closed.
+/// Once it is, output that would go to it is discarded: printing to a closed
+/// terminal fails, which makes `eprintln!` panic while work is being saved.
+#[cfg(unix)]
+fn terminal_hung_up(timeout: Duration) -> bool {
+    use std::os::fd::AsRawFd;
+    if !hung_up(libc::STDIN_FILENO, timeout) {
+        return false;
+    }
+    if let Ok(null) = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/null")
+    {
+        for fd in [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO] {
+            if hung_up(fd, Duration::ZERO) {
+                // SAFETY: both descriptors are open, and replacing a standard
+                // stream leaves it open for everything that uses it.
+                unsafe { libc::dup2(null.as_raw_fd(), fd) };
+            }
+        }
+    }
+    true
+}
+
+/// Without hangups to look for, `EVENT_POLL` does the waiting.
+#[cfg(not(unix))]
+fn terminal_hung_up(_: Duration) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn hung_up(fd: std::os::fd::RawFd, timeout: Duration) -> bool {
+    let mut poll = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut timeout = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
+    // SAFETY: `poll` is one valid pollfd for the duration of the call.
+    let ready = loop {
+        let ready = unsafe { libc::poll(&mut poll, 1, timeout) };
+        if ready >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            break ready;
+        }
+        // The signal may be the hangup itself, so look again before anything
+        // reads. Do not resume waiting, so that a resize is drawn at once.
+        timeout = 0;
+    };
+    ready > 0 && poll.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
 }
 
 /// Lay out the whole workspace: header bar, active feature, and footer.
@@ -504,6 +583,39 @@ mod tests {
             workspace.tick().unwrap();
             std::thread::yield_now();
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_terminal_is_detected_even_with_unread_input() {
+        use std::{
+            io::Write,
+            os::fd::{AsRawFd, FromRawFd, OwnedFd},
+        };
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: both out-pointers are valid and the optional ones are null.
+        let opened = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0);
+        // SAFETY: openpty returned two descriptors that nothing else owns.
+        let (mut master, slave) = unsafe {
+            (
+                std::fs::File::from_raw_fd(master),
+                OwnedFd::from_raw_fd(slave),
+            )
+        };
+        assert!(!hung_up(slave.as_raw_fd(), Duration::ZERO));
+        master.write_all(b"typed\n").unwrap();
+        assert!(!hung_up(slave.as_raw_fd(), Duration::ZERO));
+        drop(master);
+        assert!(hung_up(slave.as_raw_fd(), Duration::from_secs(2)));
     }
 
     #[test]
