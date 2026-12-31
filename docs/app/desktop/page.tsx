@@ -24,8 +24,8 @@ export default function Desktop() {
 
       <h2 id="browse">Browse, transcribe and manage</h2>
       <p>
-        The window has three tabs across the top: <strong>Recordings</strong>, <strong>Notes</strong>,
-        and <strong>Memories</strong>. On macOS, the close, minimize, and zoom buttons sit at the left
+        The window has four tabs across the top: <strong>Recordings</strong>, <strong>Notes</strong>,{" "}
+        <strong>Memories</strong>, and <strong>Secrets</strong>. On macOS, the close, minimize, and zoom buttons sit at the left
         of the top row beside the tabs; drag empty space in that row to move the window, or
         double-click to zoom it. Each tab shows a resizable, searchable list on the left (with a
         refresh button and word filter) and the selected item on the right.
@@ -54,6 +54,12 @@ export default function Desktop() {
           scope and update time. Click <strong>+</strong> to add a memory (global by default, or enter
           a project name to limit scope; a live counter tracks the 1,000-byte limit).
         </li>
+        <li>
+          <strong>Secrets:</strong> Find an item in your <a href="/secrets">vault</a> and copy its text
+          or one of its fields. The companion never shows a secret, and never receives its value.
+          Items load when you first open the tab, so 1Password is not asked for access before then.
+          Files and folders cannot be copied; open them in 1Password instead.
+        </li>
       </ul>
       <p>
         Browsing recordings and memories reads your encrypted catalog directly, and browsing notes
@@ -73,6 +79,11 @@ export default function Desktop() {
         src="/desktop/memories.png"
         alt="The Memories tab in the desktop companion listing five saved memories with a global preference selected on the right"
         caption="Browse saved agent memories by scope and update time, or add a new one with +."
+      />
+      <Shot
+        src="/desktop/secrets.png"
+        alt="The Secrets tab in the desktop companion listing four items, with a copy button beside each field of the selected login"
+        caption="Copy a field or text from your vault without showing it."
       />
 
       <h3>Rename and delete</h3>

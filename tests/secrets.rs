@@ -855,3 +855,159 @@ fn imports_connections_from_the_configured_legacy_file() {
     assert!(world.path("custom-secrets.json.imported").is_file());
     assert_eq!(world.config()["default"], "work");
 }
+
+/// A request from the desktop app. Copies go to a file instead of the clipboard.
+fn desktop(world: &World, path: &str, body: Value) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sensei"));
+    // Opening an item runs a stand-in for the system's opener.
+    let search = std::env::var_os("PATH").unwrap_or_default();
+    let search = std::env::join_paths(
+        std::iter::once(world.path("bin")).chain(std::env::split_paths(&search)),
+    );
+    let request = world.path("request.json");
+    fs::write(&request, json!({"path": path, "body": body}).to_string()).unwrap();
+    command
+        .args(["server", "desktop"])
+        .env("PATH", search.unwrap())
+        .env("HOME", world.path("home"))
+        .env("TMPDIR", world.path("tmp"))
+        .env("SENSEI_CATALOG", world.path("sensei.db"))
+        .env("SENSEI_SECRETS_OP_BIN", &world.op)
+        .env("SENSEI_TEST_CLIPBOARD", world.path("clipboard"))
+        .stdin(fs::File::open(request).unwrap())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn desktop_copies_secrets_without_revealing_them() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    fs::create_dir(world.path("bin")).unwrap();
+    for name in ["open", "xdg-open"] {
+        let opener = world.path("bin").join(name);
+        let opened = world.path("opened");
+        fs::write(
+            &opener,
+            format!("#!/bin/sh\necho \"$1\" > '{}'\n", opened.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&opener, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // Every value that must stay out of the replies holds this marker.
+    const MARK: &str = "S3CR3T";
+    let replies = std::cell::RefCell::new(String::new());
+    let ask = |path: &str, body: Value| -> Value {
+        let output = desktop(&world, path, body).output().unwrap();
+        assert!(output.status.success());
+        let mut replies = replies.borrow_mut();
+        replies.push_str(&String::from_utf8_lossy(&output.stdout));
+        replies.push_str(&String::from_utf8_lossy(&output.stderr));
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let copied = || fs::read_to_string(world.path("clipboard")).ok();
+
+    assert_eq!(
+        ask("/v1/secrets/list", json!({})),
+        json!({"connections": []})
+    );
+    world.ok(&["setup", "--vault", "Shared"]);
+    world.write_vault(json!([
+        {"id": "i1", "title": "API Login", "category": "LOGIN", "vault": "vshared",
+         "tags": ["store/project/api"], "fields": [
+            {"id": "username", "type": "STRING", "label": "username", "value": "S3CR3T-user"},
+            {"id": "password", "type": "CONCEALED", "label": "password", "value": "S3CR3T-pass"},
+        ]},
+        {"id": "i2", "title": "Unrelated", "category": "LOGIN", "vault": "vshared", "tags": [],
+         "fields": [{"id": "password", "type": "CONCEALED", "label": "password", "value": "S3CR3T-x"}]},
+    ]));
+    world.answer(&["keep", "--text", "--name", "token"], "S3CR3T-token");
+    fs::write(world.home("file"), "S3CR3T-file").unwrap();
+    world.ok(&["keep", "file", "--name", "file"]);
+
+    let listed = ask("/v1/secrets/list", json!({}));
+    assert_eq!(listed["provider"], "1Password");
+    assert_eq!(listed["connections"], json!([listed["connection"]]));
+    let items = listed["items"].as_array().unwrap();
+    let item = |title: &str| items.iter().find(|item| item["title"] == title).unwrap();
+    assert_eq!(items.len(), 3, "{listed}");
+    assert_eq!(item("API Login")["copy"], "fields");
+    assert_eq!(item("API Login")["labels"], "project/api");
+    assert_eq!(item("token")["copy"], "text");
+    assert!(item("file")["copy"].is_null());
+
+    let fields = ask("/v1/secrets/fields", json!({"id": "i1"}));
+    assert_eq!(
+        fields["fields"][1],
+        json!({"id": "password", "name": "password"})
+    );
+    let reply = ask("/v1/secrets/copy", json!({"id": "i1", "field": "password"}));
+    assert!(reply["error"].is_null(), "{reply}");
+    assert_eq!(copied().as_deref(), Some("S3CR3T-pass"));
+    let reply = ask("/v1/secrets/copy", json!({"id": item("token")["id"]}));
+    assert!(reply["error"].is_null(), "{reply}");
+    assert_eq!(copied().as_deref(), Some("S3CR3T-token"));
+
+    // Refused requests explain why and leave the clipboard alone.
+    for (body, reason) in [
+        (json!({"id": item("file")["id"]}), "Only text"),
+        (json!({"id": "i1"}), "Choose a field"),
+        (json!({"id": "i1", "field": "nope"}), "no field"),
+        (json!({"id": "i2", "field": "password"}), "store/ tag"),
+        (
+            json!({"id": "i1", "field": "password", "connection": "nope"}),
+            "nope",
+        ),
+    ] {
+        let reply = ask("/v1/secrets/copy", body);
+        let error = reply["error"].as_str().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+    assert_eq!(copied().as_deref(), Some("S3CR3T-token"));
+
+    let reply = ask("/v1/secrets/open", json!({"id": "i1"}));
+    assert!(reply["error"].is_null(), "{reply}");
+    let opened = fs::read_to_string(world.path("opened")).unwrap();
+    assert!(opened.contains("i1"), "{opened}");
+    assert!(!replies.borrow().contains(MARK), "{}", replies.borrow());
+    world.assert_clean();
+}
+
+/// Canceling in the desktop app must not leave part of a secret on disk.
+#[cfg(unix)]
+#[test]
+fn canceling_a_desktop_copy_removes_partial_content() {
+    let world = set_up();
+    // Text kept as a document, unlike a note, is copied by way of a file.
+    world.write_vault(json!([
+        {"id": "i1", "title": "token", "category": "DOCUMENT", "vault": "vshared",
+         "tags": ["store/meta/type/text"], "file_name": "token.txt", "content": b"S3CR3T"},
+    ]));
+    let child = desktop(&world, "/v1/secrets/copy", json!({"id": "i1"}))
+        .env("FAKEOP_WAIT_DOWNLOAD", "1")
+        .spawn()
+        .unwrap();
+    let staged = || {
+        fs::read_dir(world.path("tmp"))
+            .unwrap()
+            .any(|entry| entry.unwrap().path().join("payload").is_file())
+    };
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while !staged() {
+        assert!(Instant::now() < deadline, "the download did not start");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let canceled = Instant::now();
+    let kill = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    assert!(kill.unwrap().success());
+    let output = child.wait_with_output().unwrap();
+    assert!(canceled.elapsed() < Duration::from_secs(3));
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["error"], "Canceled");
+    assert!(!staged() && !world.path("clipboard").exists());
+    world.assert_clean();
+}

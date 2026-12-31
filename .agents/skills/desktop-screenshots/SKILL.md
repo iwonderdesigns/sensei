@@ -29,6 +29,7 @@ each fixture scene via `ViewportCommand::Screenshot`, writes PNGs, and exits:
 - `docs/public/desktop/notes.png` — Notes tab with connection picker and rendered Markdown note
 - `docs/public/desktop/new-note.png` — New note editor in place with destination picker, title, Markdown body, `Discard`, and `Save`
 - `docs/public/desktop/memories.png` — Memories tab with global and project-scoped memories
+- `docs/public/desktop/secrets.png` — Secrets tab with connection picker and a copy button for each field
 
 The fixtures use a fixed synthetic Omarchy palette and bundled fonts, independent
 of the active desktop theme and system font.

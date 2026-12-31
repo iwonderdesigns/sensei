@@ -16,6 +16,7 @@ mod manage;
 mod omarchy_theme;
 mod recording_control;
 mod recordings;
+mod secrets;
 #[cfg(feature = "screenshots")]
 mod shots;
 mod style;
@@ -49,10 +50,11 @@ enum Mode {
     Recordings,
     Notes,
     Memories,
+    Secrets,
 }
 
 const SIZE: [f32; 2] = [860., 560.];
-const MIN_SIZE: [f32; 2] = [680., 420.];
+const MIN_SIZE: [f32; 2] = [720., 420.];
 /// Draft and editor slots: `[memory, note]`.
 const MEMORY_SLOT: usize = 0;
 const NOTE_SLOT: usize = 1;
@@ -63,6 +65,8 @@ enum Event {
     Reply(&'static str, Option<Value>),
     /// A transcription or summary finished for a recording.
     Generated(&'static str, i64, Option<Value>),
+    /// A secrets request finished, with its ticket.
+    Secrets(u64, Option<Value>),
     /// An update replaced this companion's executable.
     Updated,
 }
@@ -116,6 +120,14 @@ impl Sender {
     fn request(&self, path: &'static str, body: Value) {
         let tx = self.clone();
         thread::spawn(move || tx.send(Event::Reply(path, client::call(path, body))));
+    }
+    /// Run a secrets request, which the user can cancel.
+    fn secrets(&self, request: secrets::Request) {
+        let tx = self.clone();
+        thread::spawn(move || {
+            let value = client::call_with(request.path, request.body, &request.cancel);
+            tx.send(Event::Secrets(request.ticket, value))
+        });
     }
     /// Run a transcription or summary, which can take minutes, beside other requests.
     fn generate(&self, path: &'static str, id: i64) {
@@ -193,6 +205,7 @@ struct App {
     note_manage: Manage,
     memories: List,
     memory_manage: Manage,
+    secrets: secrets::Secrets,
     markdown: CommonMarkCache,
     focus: bool,
     visible: bool,
@@ -290,6 +303,10 @@ impl App {
                     self.load(Mode::Recordings);
                 }
             }
+            Event::Secrets(ticket, value) => {
+                self.secrets.reply(ticket, value);
+                self.send_secrets();
+            }
             // Reported again every few seconds, so a busy companion retries.
             Event::Updated => {
                 if !self.replacing && self.idle() {
@@ -309,6 +326,7 @@ impl App {
             && !self.recordings.busy()
             && !self.note_manage.busy()
             && !self.memory_manage.busy()
+            && !self.secrets.busy()
             && self.drafts.iter().all(|draft| {
                 !draft.saving && draft.body.trim().is_empty() && draft.detail.trim().is_empty()
             })
@@ -366,6 +384,18 @@ impl App {
                     self.tx.request(MEMORY_LIST, Value::Null);
                 }
             }
+            Mode::Secrets => {
+                if self.secrets.needs_load() {
+                    self.secrets.load();
+                    self.send_secrets();
+                }
+            }
+        }
+    }
+
+    fn send_secrets(&mut self) {
+        for request in self.secrets.requests.drain(..) {
+            self.tx.secrets(request);
         }
     }
 
@@ -811,7 +841,7 @@ impl App {
                 self.adding[NOTE_SLOT],
                 "No notes yet.",
                 &["title", "date"],
-                |_| !self.note_manage.busy(),
+                Some(&|_| !self.note_manage.busy()),
                 |ui, item, selected| {
                     browse::row(
                         ui,
@@ -963,7 +993,7 @@ impl App {
                 self.adding[MEMORY_SLOT],
                 "No memories yet.",
                 &["text", "scope", "date"],
-                |_| !self.memory_manage.busy(),
+                Some(&|_| !self.memory_manage.busy()),
                 |ui, item, selected| {
                     let scope = item["scope"].as_str().unwrap_or("Global");
                     let date = item["date"].as_str().unwrap_or_default();
@@ -1132,6 +1162,7 @@ impl App {
             Mode::Recordings => self.recordings.list.requested,
             Mode::Notes => self.notes.requested,
             Mode::Memories => self.memories.requested,
+            Mode::Secrets => self.secrets.list.requested,
         };
         if !requested {
             self.load(self.mode);
@@ -1221,7 +1252,7 @@ impl App {
         let adding = match self.mode {
             Mode::Notes => self.adding[NOTE_SLOT],
             Mode::Memories => self.adding[MEMORY_SLOT],
-            Mode::Recordings => false,
+            Mode::Recordings | Mode::Secrets => false,
         };
         let submit =
             adding && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
@@ -1238,6 +1269,10 @@ impl App {
             },
             Mode::Notes => self.notes_tab(ctx, background, submit),
             Mode::Memories => self.memories_tab(ctx, background, submit),
+            Mode::Secrets => {
+                self.secrets.show(ctx, background);
+                self.send_secrets();
+            }
         }
         record
     }
@@ -1417,6 +1452,7 @@ impl App {
             note_manage: Default::default(),
             memories: Default::default(),
             memory_manage: Default::default(),
+            secrets: Default::default(),
             markdown: Default::default(),
             focus: true,
             visible: false,

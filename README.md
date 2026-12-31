@@ -736,6 +736,9 @@ If the CLI has no account, enable **Integrate with 1Password CLI** in
 1Password Settings > Developer or run `op account add` in another terminal.
 Press **r** in Secrets to retry.
 
+The [desktop companion](desktop/README.md#secrets) can find and copy secrets too,
+but never shows them.
+
 | Key | Action |
 | --- | --- |
 | Enter | Pull: show text, choose a field to show, or save a file or folder |

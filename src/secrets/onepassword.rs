@@ -10,7 +10,11 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{ffi::OsString, io, path::Path};
+use std::{
+    ffi::{OsStr, OsString},
+    io,
+    path::Path,
+};
 use zeroize::Zeroizing;
 
 const INSTALL_URL: &str = "https://developer.1password.com/docs/cli/get-started/";
@@ -47,9 +51,25 @@ impl Op {
     fn new(control: Control) -> Self {
         let program = std::env::var_os("SENSEI_SECRETS_OP_BIN")
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "op".into());
+            .unwrap_or_else(|| {
+                let path = std::env::var_os("PATH").unwrap_or_default();
+                locate(&path, &["/opt/homebrew/bin", "/usr/local/bin"])
+            });
         Self { program, control }
     }
+}
+
+/// Find `op` on `path`, then in `folders`. An app opened from the Finder has
+/// a short PATH without the folders that Homebrew and the installer use.
+fn locate(path: &OsStr, folders: &[&str]) -> OsString {
+    if std::env::split_paths(path).any(|folder| folder.join("op").is_file()) {
+        return "op".into();
+    }
+    folders
+        .iter()
+        .map(|folder| Path::new(folder).join("op"))
+        .find(|program| program.is_file())
+        .map_or_else(|| "op".into(), OsString::from)
 }
 
 impl Runner for Op {
@@ -771,6 +791,18 @@ fn choose_vault(
 mod tests {
     use super::*;
     use std::{collections::HashMap, sync::Mutex};
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_the_tool_when_the_path_is_short() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_str().unwrap();
+        assert_eq!(locate(OsStr::new("/nowhere"), &[folder]), "op");
+        let program = dir.path().join("op");
+        std::fs::write(&program, "").unwrap();
+        assert_eq!(locate(OsStr::new("/nowhere"), &[folder]), program);
+        assert_eq!(locate(dir.path().as_os_str(), &["/nowhere"]), "op");
+    }
 
     #[cfg(unix)]
     #[test]

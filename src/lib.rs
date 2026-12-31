@@ -3,6 +3,7 @@ pub mod audio;
 pub mod backend;
 pub mod catalog;
 pub mod cli;
+mod clipboard;
 pub mod companion;
 #[allow(dead_code)]
 mod companion_ipc;

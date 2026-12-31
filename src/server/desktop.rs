@@ -1,6 +1,6 @@
 //! Narrow stdin bridge for the separately packaged desktop app. Keep content
 //! out of argv and reuse this executable's catalog discovery and startup lock.
-use super::{Server, http, runtime};
+use super::{Server, http, runtime, secrets};
 use crate::{catalog::Catalog, notes, process::Control};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -43,6 +43,10 @@ pub(super) fn run() -> Result<()> {
         | "/v1/notes/delete" => {
             let result = manage(path, &input["body"]);
             return print(result.unwrap_or_else(|error| json!({"error": format!("{error:#}")})));
+        }
+        // These can wait for the user to approve access to the vault.
+        "/v1/secrets/list" | "/v1/secrets/fields" | "/v1/secrets/copy" | "/v1/secrets/open" => {
+            return print(secrets::run(path, &input["body"]));
         }
         "/v1/notes/destinations" => {
             return print(destinations(&notes::config::Config::open()?));
@@ -111,7 +115,7 @@ fn print(value: Value) -> Result<()> {
 }
 
 /// A catalog or provider timestamp in local time, for display.
-fn local(date: chrono::DateTime<chrono::FixedOffset>) -> String {
+pub(super) fn local(date: chrono::DateTime<chrono::FixedOffset>) -> String {
     date.with_timezone(&chrono::Local)
         .format("%b %-d, %Y · %H:%M")
         .to_string()

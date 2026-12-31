@@ -4,6 +4,7 @@ mod desktop;
 mod http;
 mod panel;
 mod recordings;
+mod secrets;
 mod transport;
 use crate::catalog::{Catalog, knowledge};
 use crate::cli::VERSION;
@@ -45,6 +46,10 @@ pub enum Command {
         #[command(subcommand)]
         command: panel::PanelCommand,
     },
+    /// Keep the secret on stdin on the clipboard until something else is copied.
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    HoldClipboard,
     /// Restart the server if this PID still serves; a server runs this when
     /// it finds its executable updated.
     #[command(hide = true)]
@@ -88,6 +93,8 @@ impl Command {
                 println!("{status}");
             }
             Self::Desktop => desktop::run()?,
+            #[cfg(target_os = "linux")]
+            Self::HoldClipboard => crate::clipboard::linux::hold()?,
             Self::Panel { command } => panel::run(&server, command)?,
             // Skip it when something else, such as `sensei update`, already
             // restarted the server.

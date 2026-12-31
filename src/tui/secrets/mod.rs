@@ -926,7 +926,7 @@ impl SecretsTab {
                         if lossy {
                             self.notify(Tone::Warning, "This content is not text, so it cannot be copied. Use `sensei secrets pull --to` instead");
                         } else {
-                            match copy(&mut self.clipboard, &text) {
+                            match crate::clipboard::copy_secret(&mut self.clipboard, &text) {
                                 Ok(()) => self.notify(Tone::Success, "Copied to clipboard"),
                                 Err(error) => {
                                     self.notify(Tone::Error, format!("Cannot copy: {error}"));
@@ -1665,20 +1665,6 @@ fn fitted(lines: &[Line], area: Rect) -> (u16, u16) {
         .saturating_add(4)
         .clamp(7, usize::from(area.height).max(7));
     (columns, height as u16)
-}
-
-/// Copy a secret, asking clipboard history tools not to keep it.
-fn copy(clipboard: &mut Option<arboard::Clipboard>, text: &str) -> Result<()> {
-    // On Linux the clipboard handle must stay alive to serve paste requests.
-    let clipboard = match clipboard {
-        Some(clipboard) => clipboard,
-        None => clipboard.insert(arboard::Clipboard::new()?),
-    };
-    let set = clipboard.set();
-    #[cfg(target_os = "macos")]
-    let set = arboard::SetExtApple::exclude_from_history(set);
-    set.text(text)?;
-    Ok(())
 }
 
 /// `marked` is left out when nothing is marked, so no space is kept for it.

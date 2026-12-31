@@ -85,7 +85,8 @@ impl List {
 
     /// Draw the search header and rows. `add` names the add button's action;
     /// `adding` clears the highlight while the editor replaces the details.
-    /// A row's context menu offers Delete, enabled where `deletable` allows.
+    /// With `deletable`, a row's context menu offers Delete, enabled where it
+    /// allows.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
@@ -94,7 +95,7 @@ impl List {
         adding: bool,
         empty: &str,
         keys: &[&str],
-        deletable: impl Fn(&Value) -> bool,
+        deletable: Option<&dyn Fn(&Value) -> bool>,
         mut row: impl FnMut(&mut Ui, &Value, bool) -> egui::Response,
     ) -> Option<ListEvent> {
         let mut event = None;
@@ -139,6 +140,9 @@ impl List {
                     if response.clicked() && !selected {
                         event = Some(ListEvent::Select(item["id"].clone()));
                     }
+                    let Some(deletable) = deletable else {
+                        continue;
+                    };
                     response.context_menu(|ui| {
                         let delete =
                             egui::Button::new(style::with_icon(ui, icon::TRASH, "Delete…"));

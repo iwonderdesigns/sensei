@@ -143,6 +143,7 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
         note_manage: Default::default(),
         memories: Default::default(),
         memory_manage: Default::default(),
+        secrets: Default::default(),
         markdown: Default::default(),
         focus: false,
         visible: true,
@@ -163,6 +164,7 @@ fn base_app(ctx: egui::Context, mode: Mode) -> App {
     populate_recordings(&mut app);
     populate_notes(&mut app);
     populate_memories(&mut app);
+    populate_secrets(&mut app);
     app
 }
 
@@ -296,6 +298,47 @@ fn populate_memories(app: &mut App) {
     app.adding[MEMORY_SLOT] = false;
 }
 
+fn populate_secrets(app: &mut App) {
+    app.secrets.fixture(
+        json!({
+            "connections": ["personal", "work"],
+            "connection": "personal",
+            "provider": "1Password",
+            "items": [
+                {
+                    "id": "s1", "title": "Analytics API", "type": "login", "copy": "fields",
+                    "labels": "project/analytics", "source": null, "host": "studio",
+                    "date": "Dec 14, 2026 · 10:20"
+                },
+                {
+                    "id": "s2", "title": "deploy-token", "type": "text", "copy": "text",
+                    "labels": "project/sensei", "source": null, "host": "studio",
+                    "date": "Dec 12, 2026 · 16:05"
+                },
+                {
+                    "id": "s3", "title": "root-env", "type": "file", "copy": null,
+                    "labels": "project/api", "source": "/Users/sam", "host": "studio",
+                    "date": "Dec 9, 2026 · 08:45"
+                },
+                {
+                    "id": "s4", "title": "signing-keys", "type": "folder", "copy": null,
+                    "labels": "project/sensei", "source": "/Users/sam/keys", "host": "laptop",
+                    "date": "Dec 2, 2026 · 13:30"
+                }
+            ]
+        }),
+        json!({
+            "id": "s1",
+            "fields": [
+                {"id": "username", "name": "username"},
+                {"id": "password", "name": "password"},
+                {"id": "token", "name": "API.token"},
+                {"id": "url", "name": "API.endpoint"}
+            ]
+        }),
+    );
+}
+
 fn scenes(ctx: egui::Context) -> Vec<Scene> {
     let recordings = base_app(ctx.clone(), Mode::Recordings);
     let notes = base_app(ctx.clone(), Mode::Notes);
@@ -308,7 +351,8 @@ fn scenes(ctx: egui::Context) -> Vec<Scene> {
         error: String::new(),
         saving: false,
     };
-    let memories = base_app(ctx, Mode::Memories);
+    let memories = base_app(ctx.clone(), Mode::Memories);
+    let secrets = base_app(ctx, Mode::Secrets);
     vec![
         Scene {
             name: "recordings",
@@ -325,6 +369,10 @@ fn scenes(ctx: egui::Context) -> Vec<Scene> {
         Scene {
             name: "memories",
             app: memories,
+        },
+        Scene {
+            name: "secrets",
+            app: secrets,
         },
     ]
 }

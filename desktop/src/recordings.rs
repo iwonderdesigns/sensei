@@ -182,12 +182,12 @@ impl Recordings {
                 "No recordings yet.",
                 &["name", "date"],
                 // Transcribing reads the audio file, so it must stay until done.
-                |item| {
+                Some(&|item: &Value| {
                     !self.manage.busy()
                         && !item["id"]
                             .as_i64()
                             .is_some_and(|id| self.working.contains_key(&id))
-                },
+                }),
                 |ui, item, selected| {
                     let id = item["id"].as_i64();
                     let mut badges = vec![];

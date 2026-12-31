@@ -504,6 +504,7 @@ pub fn mode_switch(ui: &mut Ui, current: Mode) -> Option<Mode> {
                     (Mode::Recordings, icon::WAVEFORM, "Recordings"),
                     (Mode::Notes, icon::NOTE, "Notes"),
                     (Mode::Memories, icon::BRAIN, "Memories"),
+                    (Mode::Secrets, icon::KEY, "Secrets"),
                 ];
                 let width = (ui.available_width() - 2. * scale * (modes.len() - 1) as f32)
                     / modes.len() as f32;
